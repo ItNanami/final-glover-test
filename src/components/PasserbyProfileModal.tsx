@@ -6,6 +6,7 @@ import {
   Loader2,
   LogIn,
   LogOut,
+  Moon,
   RotateCcw,
   ShieldCheck,
   Trash2,
@@ -15,6 +16,7 @@ import {
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import type {
+  DreamweaverRequestStatus,
   Entity,
   PasserbyProfile,
   PasserbyProfileDraft,
@@ -22,6 +24,7 @@ import type {
 } from '../types';
 import {
   DEFAULT_PASSERBY_TITLES,
+  formatDreamweaverRequestStatusLabel,
   normalizeCallsign,
   sanitizeDisplayImageUrl,
   validatePasserbyProfileDraft,
@@ -52,6 +55,8 @@ interface PasserbyProfileModalProps {
   onClose: () => void;
   user: User | null;
   isOwner: boolean;
+  isDreamweaver?: boolean;
+  dreamweaverRequestStatus?: DreamweaverRequestStatus;
   profile: PasserbyProfile | null;
   savedRecords: SavedEntityRecord[];
   entities: Entity[];
@@ -61,6 +66,7 @@ interface PasserbyProfileModalProps {
   onSaveProfile: (draft: PasserbyProfileDraft) => Promise<void>;
   onOpenEntity: (entity: Entity) => void;
   onRemoveSaved: (entity: Entity) => Promise<void>;
+  onOpenDreamweaverRequest?: () => void;
 }
 
 export const PasserbyProfileModal: React.FC<PasserbyProfileModalProps> = ({
@@ -68,6 +74,8 @@ export const PasserbyProfileModal: React.FC<PasserbyProfileModalProps> = ({
   onClose,
   user,
   isOwner,
+  isDreamweaver = false,
+  dreamweaverRequestStatus = 'none',
   profile,
   savedRecords,
   entities,
@@ -77,6 +85,7 @@ export const PasserbyProfileModal: React.FC<PasserbyProfileModalProps> = ({
   onSaveProfile,
   onOpenEntity,
   onRemoveSaved,
+  onOpenDreamweaverRequest,
 }) => {
   const [activeTab, setActiveTab] = useState<'profile' | 'saved'>(initialTab);
   const [draft, setDraft] = useState<PasserbyProfileDraft>({
@@ -352,6 +361,12 @@ export const PasserbyProfileModal: React.FC<PasserbyProfileModalProps> = ({
                             CHỦ QUÁN
                           </span>
                         )}
+                        {(isDreamweaver || isOwner) && (
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-[#5B21B6] text-white font-tech text-[10px] font-bold">
+                            <Moon className="w-3 h-3" />
+                            KẺ DỆT MỘNG
+                          </span>
+                        )}
                       </div>
                       <div className="font-tech text-[11px] text-[var(--text-muted)] flex flex-wrap items-center gap-1.5">
                         <span>{draft.title?.trim() || 'Người Sang Đường 04:44'}</span>
@@ -369,6 +384,35 @@ export const PasserbyProfileModal: React.FC<PasserbyProfileModalProps> = ({
                       )}
                     </div>
                   </div>
+
+                  {/* Dreamweaver Access Request Shortcut for non-Dreamweaver signed-in users */}
+                  {!isOwner && !isDreamweaver && onOpenDreamweaverRequest && (
+                    <div className="p-3 border-2 border-[#6D28D9] bg-[#F5F3FF] dark:bg-[#140B2E] flex flex-wrap items-center justify-between gap-2.5">
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="font-tech text-[10px] font-bold text-[#5B21B6] dark:text-[#DDD6FE] flex items-center gap-1.5">
+                          <Moon className="w-3.5 h-3.5 shrink-0" />
+                          <span>{formatDreamweaverRequestStatusLabel(dreamweaverRequestStatus, false)}</span>
+                        </div>
+                        <p className="text-[11px] text-slate-700 dark:text-slate-300">
+                          Muốn xem các hồ sơ giới hạn ở chế độ Kẻ Dệt Mộng? Gửi yêu cầu để Chủ Quán xét duyệt.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onOpenDreamweaverRequest();
+                        }}
+                        className="px-3 py-1.5 bg-[#5B21B6] hover:bg-[#4C1D95] text-white border border-[#070B19] font-pixel text-[11px] font-bold whitespace-nowrap transition-colors"
+                      >
+                        {dreamweaverRequestStatus === 'pending'
+                          ? 'Xem Yêu Cầu Đang Chờ'
+                          : dreamweaverRequestStatus === 'rejected'
+                            ? 'Gửi Lại Yêu Cầu'
+                            : 'Xin Quyền Kẻ Dệt Mộng'}
+                      </button>
+                    </div>
+                  )}
 
                   {/* Display Name & Callsign */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">

@@ -346,138 +346,20 @@ html.dark .entity-cobalt-veil {
 .group:focus-within .entity-cobalt-media,
 .entity-card-revealed .entity-cobalt-media {
   filter: none;
-  transform: scale(1.04);
+  transform: scale(1.035);
 }
 
-/* Weirdcore / Y2K Static Glitch Hover Burst on Character Cards */
-@keyframes cardSignalGlitch {
-  0% {
-    filter: contrast(1.55) saturate(1.75) hue-rotate(-16deg) brightness(1.08);
-    transform: scale(1.06) translate(-4px, 1px) skewX(-3deg);
-  }
-  7% {
-    filter: contrast(1.4) saturate(1.4) hue-rotate(14deg) brightness(0.95);
-    transform: scale(1.065) translate(4px, -1px) skewX(3deg);
-  }
-  14% {
-    filter: contrast(1.25) saturate(1.25) hue-rotate(-8deg);
-    transform: scale(1.05) translate(-2px, 0) skewX(-1.5deg);
-  }
-  22% {
-    filter: none;
-    transform: scale(1.04) translate(0, 0);
-  }
-  74% {
-    filter: none;
-    transform: scale(1.04) translate(0, 0);
-  }
-  78% {
-    filter: contrast(1.38) saturate(1.45) hue-rotate(-10deg);
-    transform: scale(1.05) translate(3px, 0) skewX(2deg);
-  }
-  82% {
-    filter: contrast(1.28) hue-rotate(10deg);
-    transform: scale(1.045) translate(-3px, 1px) skewX(-1.8deg);
-  }
-  87% {
-    filter: none;
-    transform: scale(1.04) translate(0, 0);
-  }
-  100% {
-    filter: none;
-    transform: scale(1.04) translate(0, 0);
-  }
-}
-
-@keyframes staticNoiseJitter {
-  0% {
-    background-position: 0px 0px, 0px 0px;
-    opacity: 0.62;
-  }
-  25% {
-    background-position: 34px -22px, 0px 2px;
-    opacity: 0.44;
-  }
-  50% {
-    background-position: -28px 30px, 0px 1px;
-    opacity: 0.56;
-  }
-  75% {
-    background-position: 18px 16px, 0px 3px;
-    opacity: 0.38;
-  }
-  100% {
-    background-position: -24px -32px, 0px 0px;
-    opacity: 0.5;
-  }
-}
-
-@keyframes glitchTearSliceA {
-  0%, 100% {
-    opacity: 0;
-    transform: translateY(14%) translateX(0);
-  }
-  5% {
-    opacity: 0.95;
-    transform: translateY(18%) translateX(-8px);
-  }
-  12% {
-    opacity: 0.85;
-    transform: translateY(62%) translateX(9px);
-  }
-  20% {
-    opacity: 0;
-  }
-  56% {
-    opacity: 0;
-  }
-  62% {
-    opacity: 0.9;
-    transform: translateY(38%) translateX(-7px);
-  }
-  70% {
-    opacity: 0;
-  }
-}
-
-@keyframes glitchTearSliceB {
-  0%, 100% {
-    opacity: 0;
-    transform: translateY(72%) translateX(0);
-  }
-  8% {
-    opacity: 0.92;
-    transform: translateY(76%) translateX(8px);
-  }
-  16% {
-    opacity: 0.72;
-    transform: translateY(28%) translateX(-8px);
-  }
-  25% {
-    opacity: 0;
-  }
-  72% {
-    opacity: 0;
-  }
-  79% {
-    opacity: 0.88;
-    transform: translateY(54%) translateX(7px);
-  }
-  86% {
-    opacity: 0;
-  }
-}
-
+/* Subtle, Calmed Hover Scanline Veil on Character Cards */
 @keyframes scanBeamSweep {
   0% {
     transform: translateY(-100%);
     opacity: 0;
   }
-  10% {
-    opacity: 0.78;
+  15% {
+    opacity: 0.24;
   }
   85% {
-    opacity: 0.65;
+    opacity: 0.18;
   }
   100% {
     transform: translateY(420%);
@@ -485,85 +367,37 @@ html.dark .entity-cobalt-veil {
   }
 }
 
-@keyframes titleRgbFlicker {
-  0% {
-    text-shadow: -2px 0 #E11D48, 2px 0 #38BDF8;
-    transform: translateX(-1px);
-  }
-  33% {
-    text-shadow: 2px 0 #E11D48, -2px 0 #002BFF;
-    transform: translateX(1px);
-  }
-  66% {
-    text-shadow: -1px 0 #38BDF8, 1px 0 #E11D48;
-    transform: translateX(0);
-  }
-  100% {
-    text-shadow: -1px 0 rgba(225, 29, 72, 0.35), 1px 0 rgba(56, 189, 248, 0.4);
-    transform: translateX(0);
-  }
-}
-
-.group:hover .entity-cobalt-media {
-  animation: cardSignalGlitch 1.9s steps(2, end) infinite;
-}
-
 .entity-glitch-static {
   opacity: 0;
   pointer-events: none;
-  background-image:
-    url("data:image/svg+xml,%3Csvg viewBox='0 0 120 120' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.88' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='0.48'/%3E%3C/svg%3E"),
-    repeating-linear-gradient(
-      0deg,
-      rgba(7, 11, 25, 0.24) 0px,
-      rgba(7, 11, 25, 0.24) 1px,
-      transparent 1px,
-      transparent 3px
-    );
-  background-size: 96px 96px, 100% 3px;
-  mix-blend-mode: normal;
-  transition: opacity 120ms ease;
+  background-image: repeating-linear-gradient(
+    0deg,
+    rgba(7, 11, 25, 0.14) 0px,
+    rgba(7, 11, 25, 0.14) 1px,
+    transparent 1px,
+    transparent 4px
+  );
+  background-size: 100% 4px;
+  transition: opacity 220ms ease;
 }
 
 .group:hover .entity-glitch-static {
-  opacity: 0.52;
-  animation: staticNoiseJitter 0.16s steps(3) infinite;
-}
-
-.entity-glitch-tear-a {
-  opacity: 0;
-  pointer-events: none;
-  background: linear-gradient(90deg, rgba(7, 11, 25, 0.35) 0%, rgba(56, 189, 248, 0.92) 20%, rgba(255, 255, 255, 0.95) 48%, rgba(225, 29, 72, 0.92) 82%, transparent 100%);
-  box-shadow: 0 0 6px rgba(56, 189, 248, 0.55);
-}
-
-.group:hover .entity-glitch-tear-a {
-  animation: glitchTearSliceA 1.35s steps(2, end) infinite;
-}
-
-.entity-glitch-tear-b {
-  opacity: 0;
-  pointer-events: none;
-  background: linear-gradient(90deg, rgba(225, 29, 72, 0.9) 0%, rgba(0, 43, 255, 0.9) 48%, rgba(56, 189, 248, 0.92) 100%);
-  mix-blend-mode: difference;
-}
-
-.group:hover .entity-glitch-tear-b {
-  animation: glitchTearSliceB 1.6s steps(2, end) infinite;
+  opacity: 0.22;
 }
 
 .entity-glitch-scanbeam {
   opacity: 0;
   pointer-events: none;
-  background: linear-gradient(180deg, transparent 0%, rgba(0, 43, 255, 0.38) 38%, rgba(56, 189, 248, 0.65) 50%, rgba(225, 29, 72, 0.45) 58%, transparent 100%);
+  background: linear-gradient(
+    180deg,
+    transparent 0%,
+    rgba(56, 189, 248, 0.22) 50%,
+    transparent 100%
+  );
 }
 
 .group:hover .entity-glitch-scanbeam {
-  animation: scanBeamSweep 1.35s linear infinite;
-}
-
-.group:hover .entity-title-glitch {
-  animation: titleRgbFlicker 0.36s steps(2) 1 forwards;
+  animation: scanBeamSweep 2.8s linear infinite;
 }
 
 .group:hover .entity-cobalt-veil,
@@ -578,12 +412,7 @@ html.dark .entity-cobalt-veil {
   .hover-glitch:hover,
   .tuning-box-glitch,
   .eq-bar-active,
-  .group:hover .entity-cobalt-media,
-  .group:hover .entity-glitch-static,
-  .group:hover .entity-glitch-tear-a,
-  .group:hover .entity-glitch-tear-b,
-  .group:hover .entity-glitch-scanbeam,
-  .group:hover .entity-title-glitch {
+  .group:hover .entity-glitch-scanbeam {
     animation: none;
   }
   .entity-cobalt-media,

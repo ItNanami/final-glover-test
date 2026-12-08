@@ -9,6 +9,7 @@ import {
   Loader2,
   Lock,
   LogOut,
+  Moon,
   Plus,
   RotateCcw,
   ShieldCheck,
@@ -20,6 +21,8 @@ import type { User } from 'firebase/auth';
 import type {
   AgeVerificationRequest,
   BgmPreset,
+  DreamweaverAccessRequest,
+  DreamweaverGrant,
   Entity,
   RealityTheme,
   SiteConfig,
@@ -34,6 +37,7 @@ import {
 } from '../utils/archiveLogic';
 import { compressImageFileToDataUrl, estimateDataUrlKb } from '../utils/imageUpload';
 import { DisplayImageEditor } from './DisplayImageEditor';
+import { OwnerDreamweaverManager } from './OwnerDreamweaverManager';
 import { OwnerVerificationInbox } from './OwnerVerificationInbox';
 import { TagManagerPanel } from './TagManagerPanel';
 
@@ -76,8 +80,11 @@ interface OwnerAdminModalProps {
   entities: Entity[];
   availableTags: string[];
   initialDisplayTab?: SiteDisplaySlot | null;
-  initialSection?: 'config' | 'inbox';
+  initialSection?: 'config' | 'inbox' | 'dreamweavers';
   ageVerifications: AgeVerificationRequest[];
+  dreamweavers: DreamweaverGrant[];
+  dreamweaverRequests: DreamweaverAccessRequest[];
+  dreamweaverEntityCount: number;
   onSignInOwner: () => Promise<void>;
   onSignOutOwner: () => Promise<void>;
   onSaveSiteConfig: (nextConfig: SiteConfig) => Promise<void>;
@@ -93,6 +100,19 @@ interface OwnerAdminModalProps {
   ) => Promise<void>;
   onRedactVerificationProof: (targetUserId: string) => Promise<void>;
   onDeleteVerification: (targetUserId: string) => Promise<void>;
+  onGrantDreamweaver: (input: {
+    email: string;
+    displayName?: string;
+    note?: string;
+  }) => Promise<void>;
+  onToggleDreamweaverActive: (email: string, active: boolean) => Promise<void>;
+  onRevokeDreamweaver: (email: string) => Promise<void>;
+  onReviewDreamweaverRequest: (
+    request: DreamweaverAccessRequest,
+    decision: 'approved' | 'rejected',
+    ownerReply?: string
+  ) => Promise<void>;
+  onDeleteDreamweaverRequest: (targetUserId: string) => Promise<void>;
 }
 
 export const OwnerAdminModal: React.FC<OwnerAdminModalProps> = ({
@@ -107,6 +127,9 @@ export const OwnerAdminModal: React.FC<OwnerAdminModalProps> = ({
   initialDisplayTab,
   initialSection = 'config',
   ageVerifications,
+  dreamweavers,
+  dreamweaverRequests,
+  dreamweaverEntityCount,
   onSignInOwner,
   onSignOutOwner,
   onSaveSiteConfig,
@@ -118,9 +141,16 @@ export const OwnerAdminModal: React.FC<OwnerAdminModalProps> = ({
   onReviewVerification,
   onRedactVerificationProof,
   onDeleteVerification,
+  onGrantDreamweaver,
+  onToggleDreamweaverActive,
+  onRevokeDreamweaver,
+  onReviewDreamweaverRequest,
+  onDeleteDreamweaverRequest,
 }) => {
   const [draft, setDraft] = useState<SiteConfig>(siteConfig);
-  const [activeSection, setActiveSection] = useState<'config' | 'inbox'>(initialSection);
+  const [activeSection, setActiveSection] = useState<'config' | 'inbox' | 'dreamweavers'>(
+    initialSection
+  );
   const [activeDisplayTab, setActiveDisplayTab] = useState<SiteDisplaySlot>('sky');
   const [linkErrors, setLinkErrors] = useState<Record<string, string>>({});
   const [isBusy, setIsBusy] = useState(false);
@@ -140,6 +170,10 @@ export const OwnerAdminModal: React.FC<OwnerAdminModalProps> = ({
   const displayEditorSectionRef = useRef<HTMLDivElement | null>(null);
 
   const pendingInboxCount = ageVerifications.filter((r) => r.status === 'pending').length;
+  const pendingDreamweaverRequests = dreamweaverRequests.filter(
+    (r) => r.status === 'pending'
+  ).length;
+  const activeDreamweaverCount = dreamweavers.filter((g) => g.active).length;
 
   useEffect(() => {
     if (isOpen) {
@@ -484,6 +518,41 @@ export const OwnerAdminModal: React.FC<OwnerAdminModalProps> = ({
 
                 <button
                   type="button"
+                  onClick={() => setActiveSection('dreamweavers')}
+                  data-testid="owner-dreamweavers-tab"
+                  className={`px-3.5 py-2 font-pixel text-xs sm:text-sm font-bold border-2 inline-flex items-center gap-1.5 transition-all ${
+                    activeSection === 'dreamweavers'
+                      ? 'bg-[#5B21B6] text-white border-[#070B19] shadow-[3px_3px_0px_#070B19]'
+                      : 'bg-white dark:bg-[#050814] text-[#070B19] dark:text-slate-200 border-[#070B19] dark:border-slate-700 hover:border-[#6D28D9]'
+                  }`}
+                >
+                  <Moon className="w-4 h-4" />
+                  <span>QUYỀN KẺ DỆT MỘNG</span>
+                  {pendingDreamweaverRequests > 0 ? (
+                    <span
+                      className={`px-1.5 py-0.5 font-tech text-[10px] font-bold ${
+                        activeSection === 'dreamweavers'
+                          ? 'bg-[#E11D48] text-white'
+                          : 'bg-[#E11D48] text-white'
+                      }`}
+                    >
+                      {pendingDreamweaverRequests} chờ · {activeDreamweaverCount} hoạt động
+                    </span>
+                  ) : (
+                    <span
+                      className={`px-1.5 py-0.5 font-tech text-[10px] font-bold ${
+                        activeSection === 'dreamweavers'
+                          ? 'bg-[#070B19] text-[#DDD6FE]'
+                          : 'bg-[#F5F3FF] dark:bg-[#1E103C] text-[#5B21B6] dark:text-[#DDD6FE]'
+                      }`}
+                    >
+                      {activeDreamweaverCount} hoạt động
+                    </span>
+                  )}
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => setActiveSection('config')}
                   className={`px-3.5 py-2 font-pixel text-xs sm:text-sm font-bold border-2 inline-flex items-center gap-1.5 transition-all ${
                     activeSection === 'config'
@@ -502,6 +571,17 @@ export const OwnerAdminModal: React.FC<OwnerAdminModalProps> = ({
                   onReview={onReviewVerification}
                   onRedactProof={onRedactVerificationProof}
                   onDeleteRequest={onDeleteVerification}
+                />
+              ) : activeSection === 'dreamweavers' ? (
+                <OwnerDreamweaverManager
+                  grants={dreamweavers}
+                  requests={dreamweaverRequests}
+                  dreamweaverEntityCount={dreamweaverEntityCount}
+                  onGrant={onGrantDreamweaver}
+                  onToggleActive={onToggleDreamweaverActive}
+                  onRevoke={onRevokeDreamweaver}
+                  onReviewRequest={onReviewDreamweaverRequest}
+                  onDeleteRequest={onDeleteDreamweaverRequest}
                 />
               ) : (
                 /* Site Configuration Editor */

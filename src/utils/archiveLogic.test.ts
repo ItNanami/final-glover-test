@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   buildDefaultPasserbyProfile,
   canAccessContaminatedFrequency,
+  canAccessDreamweaverEntities,
   canUnlockEntityAiStudioLink,
   computeFrequencyStabilityMetric,
   computeStabilizationState,
@@ -13,17 +14,23 @@ import {
   FREQUENCY_STABILITY_TARGET_LIKES,
   formatAgeVerificationStatusLabel,
   formatAnomalyLabel,
+  formatDreamweaverRequestStatusLabel,
   formatModeLabel,
   formatModeShortBadge,
   formatModeSubLabel,
+  formatVisibilityLabel,
+  formatVisibilityShortBadge,
   generateEntityId,
   getDisplayImageStyle,
   isContaminatedEntity,
+  isDreamweaverEntity,
   isValidOptionalHttpsUrl,
   isValidProofImageDataUrl,
   mergeCustomTags,
   normalizeCallsign,
   normalizeDisplaySettings,
+  normalizeDreamweaverEmail,
+  normalizeEntityVisibility,
   normalizePageBgSettings,
   normalizeTag,
   renameTagAcrossArchive,
@@ -32,6 +39,8 @@ import {
   TWILIGHT_BROADCAST_EVENTS,
   validateAgeVerificationDraft,
   validateCommentContent,
+  validateDreamweaverGrantInput,
+  validateDreamweaverRequestDraft,
   validateEntityDraft,
   validatePasserbyProfileDraft,
   validateSiteLinks,
@@ -449,3 +458,91 @@ test('computeFrequencyStabilityMetric maps like counts to percentages, segments,
   assert.equal(optimisticLiked.likeCount, 1);
   assert.equal(optimisticLiked.percent, 10);
 });
+
+test('Dreamweaver visibility mode, access gating, email validation, and DREAMWEAVER tab filter work strictly', () => {
+  assert.equal(normalizeEntityVisibility('dreamweaver'), 'dreamweaver');
+  assert.equal(normalizeEntityVisibility('public'), 'public');
+  assert.equal(normalizeEntityVisibility(undefined), 'public');
+  assert.equal(isDreamweaverEntity('dreamweaver'), true);
+  assert.equal(isDreamweaverEntity('public'), false);
+  assert.equal(formatVisibilityShortBadge('dreamweaver'), 'KẺ DỆT MỘNG');
+  assert.equal(formatVisibilityShortBadge('public'), 'CÔNG KHAI');
+  assert.ok(formatVisibilityLabel('dreamweaver').includes('Kẻ Dệt Mộng'));
+
+  assert.equal(canAccessDreamweaverEntities({ isOwner: false, isDreamweaver: false }), false);
+  assert.equal(canAccessDreamweaverEntities({ isOwner: false, isDreamweaver: true }), true);
+  assert.equal(canAccessDreamweaverEntities({ isOwner: true, isDreamweaver: false }), true);
+
+  assert.equal(normalizeDreamweaverEmail('  User.Name+01@GMAIL.COM  '), 'user.name+01@gmail.com');
+
+  const invalidGrant = validateDreamweaverGrantInput({
+    email: 'not-an-email',
+    displayName: 'a'.repeat(65),
+    note: 'b'.repeat(210),
+  });
+  assert.equal(invalidGrant.valid, false);
+  assert.ok(invalidGrant.errors.email);
+  assert.ok(invalidGrant.errors.displayName);
+  assert.ok(invalidGrant.errors.note);
+
+  const validGrant = validateDreamweaverGrantInput({
+    email: '  Dreamer.07@Gmail.com ',
+    displayName: 'Kẻ Dệt Mộng 07',
+    note: 'Thành viên vòng kín đợt 1',
+  });
+  assert.equal(validGrant.valid, true);
+  assert.equal(validGrant.normalizedEmail, 'dreamer.07@gmail.com');
+
+  const dreamweaverSample = {
+    ...SEED_ENTITIES[0],
+    id: '#SRPH-088',
+    visibility: 'dreamweaver' as const,
+  };
+  const dreamweaverOnly = filterEntities([...SEED_ENTITIES, dreamweaverSample], {
+    modeTab: 'DREAMWEAVER',
+    searchQuery: '',
+    selectedTags: [],
+  });
+  assert.equal(dreamweaverOnly.length, 1);
+  assert.equal(dreamweaverOnly[0].id, '#SRPH-088');
+});
+
+test('validateDreamweaverRequestDraft and formatDreamweaverRequestStatusLabel validate fields and status accurately', () => {
+  const invalid = validateDreamweaverRequestDraft({
+    requesterEmail: 'invalid-email',
+    requesterName: 'A',
+    requesterCallsign: 'no_at_sign',
+    reason: 'Quá ngắn',
+  });
+  assert.equal(invalid.valid, false);
+  assert.ok(invalid.errors.requesterEmail);
+  assert.ok(invalid.errors.requesterName);
+  assert.ok(invalid.errors.requesterCallsign);
+  assert.ok(invalid.errors.reason);
+
+  const tooLong = validateDreamweaverRequestDraft({
+    requesterEmail: 'dreamer@gmail.com',
+    requesterName: 'Người Mộng 01',
+    requesterCallsign: '@mong_01',
+    reason: 'x'.repeat(405),
+  });
+  assert.equal(tooLong.valid, false);
+  assert.ok(tooLong.errors.reason);
+
+  const valid = validateDreamweaverRequestDraft({
+    requesterEmail: '  Dreamer.One@Gmail.COM ',
+    requesterName: 'Người Dệt Sóng',
+    requesterCallsign: '@det_song_07',
+    reason: 'Tôi muốn tham gia tầng Kẻ Dệt Mộng để đọc các hồ sơ giới hạn cùng hội.',
+  });
+  assert.equal(valid.valid, true);
+  assert.equal(valid.normalizedEmail, 'dreamer.one@gmail.com');
+  assert.deepEqual(valid.errors, {});
+
+  assert.ok(formatDreamweaverRequestStatusLabel('none', false).includes('CHƯA CÓ'));
+  assert.ok(formatDreamweaverRequestStatusLabel('pending', false).includes('CHỜ'));
+  assert.ok(formatDreamweaverRequestStatusLabel('rejected', false).includes('TỪ CHỐI'));
+  assert.ok(formatDreamweaverRequestStatusLabel('approved', false).includes('ĐÃ CẤP'));
+  assert.ok(formatDreamweaverRequestStatusLabel('none', true).includes('ĐÃ CẤP'));
+});
+

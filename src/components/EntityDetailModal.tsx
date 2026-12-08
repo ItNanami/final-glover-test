@@ -21,6 +21,8 @@ import {
   formatAnomalyLabel,
   formatModeShortBadge,
   formatModeSubLabel,
+  formatVisibilityLabel,
+  isDreamweaverEntity,
   sanitizeHttpsUrl,
 } from '../utils/archiveLogic';
 import {
@@ -99,7 +101,8 @@ export const EntityDetailModal: React.FC<EntityDetailModalProps> = ({
         onUserLiked: setHasLiked,
         onComments: setComments,
       },
-      entity.mode
+      entity.mode,
+      entity.visibility
     );
 
     return () => unsub();
@@ -120,6 +123,7 @@ export const EntityDetailModal: React.FC<EntityDetailModalProps> = ({
 
   const isLiminal = entity.mode === 'LIMINAL // OPW';
   const isContaminated = entity.mode === 'CONTAMINATED // 18+';
+  const isDreamweaver = isDreamweaverEntity(entity);
   const charAiStudioUrl = sanitizeHttpsUrl(entity.aiStudioUrl);
   const fallbackAiStudioUrl = sanitizeHttpsUrl(siteAiStudioUrl);
   const resolvedAiStudioUrl = charAiStudioUrl || fallbackAiStudioUrl;
@@ -157,12 +161,17 @@ export const EntityDetailModal: React.FC<EntityDetailModalProps> = ({
   };
 
   const handleToggleLike = async () => {
-    const nextLiked = await toggleEntityLikeInCloud(entity.id, hasLiked, entity.mode);
+    const nextLiked = await toggleEntityLikeInCloud(
+      entity.id,
+      hasLiked,
+      entity.mode,
+      entity.visibility
+    );
     const optimisticCount = Math.max(0, likeCount + (nextLiked ? 1 : -1));
     setHasLiked(nextLiked);
     setLikeCount(optimisticCount);
     onLikeChange?.(entity.id, nextLiked, optimisticCount);
-    const freshCount = await fetchEntityLikeCount(entity.id, entity.mode);
+    const freshCount = await fetchEntityLikeCount(entity.id, entity.mode, entity.visibility);
     const syncedCount = nextLiked ? Math.max(1, freshCount) : freshCount;
     setLikeCount(syncedCount);
     onLikeChange?.(entity.id, nextLiked, syncedCount);
@@ -176,11 +185,18 @@ export const EntityDetailModal: React.FC<EntityDetailModalProps> = ({
     if (!user) return;
     const activeProfile =
       passerbyProfile || buildDefaultPasserbyProfile(user.uid, user.displayName, user.photoURL);
-    await addEntityCommentToCloud(entity.id, content, activeProfile, isOwner, entity.mode);
+    await addEntityCommentToCloud(
+      entity.id,
+      content,
+      activeProfile,
+      isOwner,
+      entity.mode,
+      entity.visibility
+    );
   };
 
   const handleDeleteComment = async (commentId: string) => {
-    await deleteEntityCommentFromCloud(entity.id, commentId, entity.mode);
+    await deleteEntityCommentFromCloud(entity.id, commentId, entity.mode, entity.visibility);
   };
 
   const handleConfirmDelete = async () => {
@@ -280,6 +296,18 @@ export const EntityDetailModal: React.FC<EntityDetailModalProps> = ({
                 <div>
                   PHÂN LOẠI:{' '}
                   <strong className="text-[var(--cobalt)]">{formatModeSubLabel(entity.mode)}</strong>
+                </div>
+                <div>
+                  CHẾ ĐỘ:{' '}
+                  <strong
+                    className={
+                      isDreamweaver
+                        ? 'text-[#6D28D9] dark:text-[#C4B5FD]'
+                        : 'text-[var(--text-main)]'
+                    }
+                  >
+                    {formatVisibilityLabel(entity.visibility)}
+                  </strong>
                 </div>
                 {entity.jpSubtitle && (
                   <div>
@@ -494,6 +522,14 @@ export const EntityDetailModal: React.FC<EntityDetailModalProps> = ({
                     {isContaminated ? '☣ ' : ''}
                     {formatModeShortBadge(entity.mode)}
                   </span>
+                  {isDreamweaver && (
+                    <span
+                      data-testid="dreamweaver-detail-badge"
+                      className="px-2 py-0.5 font-pixel-block text-[11px] border bg-[#5B21B6] text-[#F5F3FF] border-[#C4B5FD]"
+                    >
+                      ☾ KẺ DỆT MỘNG
+                    </span>
+                  )}
                   <span className="font-tech text-xs text-[var(--text-muted)]">{entity.id}</span>
                   <span className="font-tech text-[11px] text-[var(--text-muted)] ml-auto">
                     Tác giả: {entity.author}

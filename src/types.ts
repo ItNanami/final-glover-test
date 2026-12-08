@@ -3,6 +3,8 @@ export type EntityMode =
   | 'LIMINAL // OPW'
   | 'CONTAMINATED // 18+';
 
+export type EntityVisibility = 'public' | 'dreamweaver';
+
 export type AnomalyClass = 'Safe' | 'Euclid' | 'Seraphic';
 
 export type RealityTheme = 'daylight' | 'risograph' | 'midnight';
@@ -31,6 +33,7 @@ export interface Entity {
   name: string;
   jpSubtitle?: string;
   mode: EntityMode;
+  visibility?: EntityVisibility;
   anomalyClass: AnomalyClass;
   syncRate: number;
   tagline: string;
@@ -61,6 +64,7 @@ export interface EntityDraft {
   name: string;
   jpSubtitle?: string;
   mode: EntityMode;
+  visibility?: EntityVisibility;
   anomalyClass: AnomalyClass;
   syncRate: number;
   tagline: string;
@@ -220,8 +224,42 @@ export interface AgeVerificationSubmissionDraft {
   proofImageUrl: string;
 }
 
+export interface DreamweaverGrant {
+  email: string;
+  active: boolean;
+  displayName?: string;
+  note?: string;
+  grantedBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type DreamweaverRequestStatus = 'none' | 'pending' | 'approved' | 'rejected';
+
+export interface DreamweaverAccessRequest {
+  userId: string;
+  requesterEmail: string;
+  requesterName: string;
+  requesterCallsign: string;
+  reason: string;
+  status: Exclude<DreamweaverRequestStatus, 'none'>;
+  ownerReply?: string;
+  reviewedBy?: string;
+  reviewedAt?: string;
+  submittedAt: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DreamweaverRequestSubmissionDraft {
+  requesterEmail: string;
+  requesterName: string;
+  requesterCallsign: string;
+  reason: string;
+}
+
 export interface FilterCriteria {
-  modeTab: 'ALL' | EntityMode | 'SAVED';
+  modeTab: 'ALL' | EntityMode | 'SAVED' | 'DREAMWEAVER';
   anomalyFilter?: AnomalyClass | null;
   searchQuery: string;
   selectedTags: string[];

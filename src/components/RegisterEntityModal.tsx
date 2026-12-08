@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, Eye, Loader2, Plus, Upload, X } from 'lucide-react';
+import { Check, Eye, Globe, Loader2, Moon, Plus, Upload, X } from 'lucide-react';
 import type {
   AnomalyClass,
   Entity,
   EntityDraft,
   EntityMode,
+  EntityVisibility,
   ImageFitMode,
   SvgArtVariant,
 } from '../types';
@@ -78,6 +79,7 @@ export const RegisterEntityModal: React.FC<RegisterEntityModalProps> = ({
   const [name, setName] = useState('');
   const [jpSubtitle, setJpSubtitle] = useState('');
   const [mode, setMode] = useState<EntityMode>('VESSEL // 1:1');
+  const [visibility, setVisibility] = useState<EntityVisibility>('public');
   const [anomalyClass, setAnomalyClass] = useState<AnomalyClass>('Euclid');
   const [syncRate, setSyncRate] = useState<number>(92);
   const [author, setAuthor] = useState('Chủ Quán Lưu Trữ');
@@ -127,6 +129,7 @@ export const RegisterEntityModal: React.FC<RegisterEntityModalProps> = ({
             ? 'LIMINAL // OPW'
             : 'VESSEL // 1:1'
       );
+      setVisibility(source.visibility === 'dreamweaver' ? 'dreamweaver' : 'public');
       setAnomalyClass(
         source.anomalyClass === 'Safe' ||
           source.anomalyClass === 'Euclid' ||
@@ -172,6 +175,7 @@ export const RegisterEntityModal: React.FC<RegisterEntityModalProps> = ({
       setName('');
       setJpSubtitle('');
       setMode('VESSEL // 1:1');
+      setVisibility('public');
       setAnomalyClass('Euclid');
       setSyncRate(92);
       setAuthor('Chủ Quán Lưu Trữ');
@@ -262,6 +266,7 @@ export const RegisterEntityModal: React.FC<RegisterEntityModalProps> = ({
       name: name.trim(),
       jpSubtitle: jpSubtitle.trim() || undefined,
       mode,
+      visibility,
       anomalyClass,
       syncRate,
       tagline: tagline.trim(),
@@ -341,7 +346,9 @@ export const RegisterEntityModal: React.FC<RegisterEntityModalProps> = ({
                 {editingEntity ? 'Chỉnh Sửa Biển Báo Tần Số' : 'Khắc Biển Báo · Đăng Tải Hồ Sơ Mới'}
               </h2>
               <p className="text-xs text-[var(--text-muted)]">
-                Chỉ Chủ Quán mới có quyền Khắc Biển Báo. Hồ sơ sau khi niêm phong sẽ hiển thị công khai tới Người Qua Đường.
+                {visibility === 'dreamweaver'
+                  ? 'Chế độ Kẻ Dệt Mộng: Hồ sơ sẽ bị ẩn hoàn toàn khỏi khách công khai; chỉ Chủ Quán và tài khoản được cấp quyền Kẻ Dệt Mộng mới nhìn thấy & truy cập.'
+                  : 'Chế độ Công Khai: Hồ sơ sau khi niêm phong sẽ hiển thị công khai ngay tới mọi Người Qua Đường.'}
               </p>
             </div>
           </div>
@@ -388,6 +395,70 @@ export const RegisterEntityModal: React.FC<RegisterEntityModalProps> = ({
                 </div>
               </div>
 
+              {/* 2-Mode Dossier Visibility Selector: 1. Public vs 2. Dreamweaver */}
+              <div className="space-y-1.5">
+                <span className="block font-sans text-xs font-bold">
+                  Chế Độ Hồ Sơ (Quyền Truy Cập) *
+                </span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    data-testid="visibility-public-btn"
+                    aria-pressed={visibility === 'public'}
+                    onClick={() => setVisibility('public')}
+                    className={`p-3 border-2 text-left transition-all flex items-start gap-2.5 ${
+                      visibility === 'public'
+                        ? 'border-[#002BFF] bg-blue-50/80 dark:bg-blue-950/40 shadow-[3px_3px_0px_#002BFF]'
+                        : 'border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-[#050814] hover:border-[#002BFF]'
+                    }`}
+                  >
+                    <Globe
+                      className={`w-4 h-4 shrink-0 mt-0.5 ${
+                        visibility === 'public'
+                          ? 'text-[#002BFF] dark:text-[#60A5FA]'
+                          : 'text-slate-500'
+                      }`}
+                    />
+                    <div className="min-w-0">
+                      <div className="font-pixel text-xs sm:text-sm font-bold text-[#070B19] dark:text-white">
+                        1. CÔNG KHAI (PUBLIC)
+                      </div>
+                      <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-snug mt-0.5">
+                        Thêm hồ sơ sẽ hiển thị công khai ngay tới tất cả Người Qua Đường.
+                      </p>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    data-testid="visibility-dreamweaver-btn"
+                    aria-pressed={visibility === 'dreamweaver'}
+                    onClick={() => setVisibility('dreamweaver')}
+                    className={`p-3 border-2 text-left transition-all flex items-start gap-2.5 ${
+                      visibility === 'dreamweaver'
+                        ? 'border-[#6D28D9] bg-[#F5F3FF] dark:bg-[#1E103C] shadow-[3px_3px_0px_#5B21B6]'
+                        : 'border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-[#050814] hover:border-[#7C3AED]'
+                    }`}
+                  >
+                    <Moon
+                      className={`w-4 h-4 shrink-0 mt-0.5 ${
+                        visibility === 'dreamweaver'
+                          ? 'text-[#5B21B6] dark:text-[#DDD6FE]'
+                          : 'text-slate-500'
+                      }`}
+                    />
+                    <div className="min-w-0">
+                      <div className="font-pixel text-xs sm:text-sm font-bold text-[#5B21B6] dark:text-[#DDD6FE]">
+                        2. KẺ DỆT MỘNG (DREAMWEAVER)
+                      </div>
+                      <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-snug mt-0.5">
+                        Ẩn hoàn toàn với khách thường; chỉ Chủ Quán &amp; tài khoản Kẻ Dệt Mộng mới thấy &amp; truy cập.
+                      </p>
+                    </div>
+                  </button>
+                </div>
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
                   <label htmlFor="entity-mode-select" className="block font-sans text-xs font-bold mb-1">
@@ -405,7 +476,9 @@ export const RegisterEntityModal: React.FC<RegisterEntityModalProps> = ({
                   </select>
                   {mode === 'CONTAMINATED // 18+' && (
                     <p className="mt-1 text-[11px] font-sans text-[#E11D48] font-semibold">
-                      Hồ sơ này sẽ được cách ly trong kho bảo mật 18+ — chỉ Chủ Quán và tài khoản đã được duyệt minh chứng mới đọc được.
+                      {visibility === 'dreamweaver'
+                        ? 'Hồ sơ này đang ở chế độ Kẻ Dệt Mộng — chỉ Chủ Quán và các tài khoản Kẻ Dệt Mộng mới nhìn thấy & truy cập.'
+                        : 'Hồ sơ này sẽ được cách ly trong kho bảo mật 18+ — chỉ Chủ Quán và tài khoản đã được duyệt minh chứng mới đọc được.'}
                     </p>
                   )}
                 </div>

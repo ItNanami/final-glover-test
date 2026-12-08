@@ -12,6 +12,13 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidEmailDocId(id) {
+      return id is string
+        && id.size() >= 5
+        && id.size() <= 160
+        && id.matches('^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$');
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -47,6 +54,18 @@ service cloud.firestore {
         isAdmin() || (
           exists(/databases/$(database)/documents/ageVerifications/$(request.auth.uid)) &&
           get(/databases/$(database)/documents/ageVerifications/$(request.auth.uid)).data.status == 'approved'
+        )
+      );
+    }
+
+    // Single request-constant lookup (keyed on verified lowercased email) for instant synchronous Dreamweaver role check
+    function isDreamweaver() {
+      return isVerifiedUser() && (
+        isAdmin() || (
+          request.auth.token.email is string &&
+          isValidEmailDocId(request.auth.token.email.lower()) &&
+          exists(/databases/$(database)/documents/dreamweavers/$(request.auth.token.email.lower())) &&
+          get(/databases/$(database)/documents/dreamweavers/$(request.auth.token.email.lower())).data.active == true
         )
       );
     }
@@ -115,6 +134,7 @@ service cloud.firestore {
           'name',
           'jpSubtitle',
           'mode',
+          'visibility',
           'anomalyClass',
           'syncRate',
           'tagline',
@@ -148,6 +168,12 @@ service cloud.firestore {
           data.mode == 'LIMINAL // OPW' ||
           data.mode == 'CONTAMINATED // 18+'
         )
+        && (!('visibility' in data) || (
+          data.visibility is string && (
+            data.visibility == 'public' ||
+            data.visibility == 'dreamweaver'
+          )
+        ))
         && data.anomalyClass is string && (data.anomalyClass == 'Safe' || data.anomalyClass == 'Euclid' || data.anomalyClass == 'Seraphic')
         && data.syncRate is int && data.syncRate >= 0 && data.syncRate <= 100
         && data.tagline is string && data.tagline.size() >= 6 && data.tagline.size() <= 280
@@ -181,6 +207,34 @@ service cloud.firestore {
         && data.isPublished is bool
         && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
         && data.ownerId == request.auth.uid
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: DreamweaverGrant (Owner-managed Role Registry)
+    function isValidDreamweaverGrant(data) {
+      return data.keys().hasAll([
+          'email',
+          'active',
+          'grantedBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'email',
+          'active',
+          'displayName',
+          'note',
+          'grantedBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidEmailDocId(data.email)
+        && data.active is bool
+        && (!('displayName' in data) || (data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60))
+        && (!('note' in data) || (data.note is string && data.note.size() >= 1 && data.note.size() <= 200))
+        && data.grantedBy is string && data.grantedBy.size() >= 1 && data.grantedBy.size() <= 128
+        && data.grantedBy == request.auth.uid
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -428,6 +482,42 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidDreamweaverRequest(data) {
+      return data.keys().hasOnly([
+          'userId',
+          'requesterEmail',
+          'requesterName',
+          'requesterCallsign',
+          'reason',
+          'status',
+          'ownerReply',
+          'reviewedBy',
+          'reviewedAt',
+          'submittedAt',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128
+        && data.requesterEmail is string && isValidEmailDocId(data.requesterEmail)
+        && data.requesterName is string && data.requesterName.size() >= 2 && data.requesterName.size() <= 50
+        && data.requesterCallsign is string
+        && data.requesterCallsign.size() >= 2
+        && data.requesterCallsign.size() <= 32
+        && data.requesterCallsign.matches('^@[a-zA-Z0-9_\\-]+$')
+        && data.reason is string && data.reason.size() >= 10 && data.reason.size() <= 400
+        && data.status is string && (
+          data.status == 'pending' ||
+          data.status == 'approved' ||
+          data.status == 'rejected'
+        )
+        && (!('ownerReply' in data) || (data.ownerReply is string && data.ownerReply.size() >= 1 && data.ownerReply.size() <= 300))
+        && (!('reviewedBy' in data) || (data.reviewedBy is string && data.reviewedBy.size() >= 1 && data.reviewedBy.size() <= 128))
+        && (!('reviewedAt' in data) || data.reviewedAt is timestamp)
+        && data.submittedAt is timestamp
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // 1. Standard Public Archive Entities Collection (/entities/{entityId})
     match /entities/{entityId} {
       allow get: if isValidId(entityId) && (existing().isPublished == true || isAdmin());
@@ -437,6 +527,7 @@ service cloud.firestore {
         && isValidId(entityId)
         && isValidArchiveEntity(incoming())
         && incoming().mode != 'CONTAMINATED // 18+'
+        && (!('visibility' in incoming()) || incoming().visibility == 'public')
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && isAdmin();
@@ -445,6 +536,7 @@ service cloud.firestore {
         && isValidId(entityId)
         && isValidArchiveEntity(incoming())
         && incoming().mode != 'CONTAMINATED // 18+'
+        && (!('visibility' in incoming()) || incoming().visibility == 'public')
         && incoming().ownerId == existing().ownerId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
@@ -455,6 +547,7 @@ service cloud.firestore {
             'name',
             'jpSubtitle',
             'mode',
+            'visibility',
             'anomalyClass',
             'syncRate',
             'tagline',
@@ -587,6 +680,7 @@ service cloud.firestore {
         && isValidId(entityId)
         && isValidArchiveEntity(incoming())
         && incoming().mode == 'CONTAMINATED // 18+'
+        && (!('visibility' in incoming()) || incoming().visibility == 'public')
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && isAdmin();
@@ -595,6 +689,7 @@ service cloud.firestore {
         && isValidId(entityId)
         && isValidArchiveEntity(incoming())
         && incoming().mode == 'CONTAMINATED // 18+'
+        && (!('visibility' in incoming()) || incoming().visibility == 'public')
         && incoming().ownerId == existing().ownerId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
@@ -605,6 +700,7 @@ service cloud.firestore {
             'name',
             'jpSubtitle',
             'mode',
+            'visibility',
             'anomalyClass',
             'syncRate',
             'tagline',
@@ -724,6 +820,278 @@ service cloud.firestore {
           && isValidId(commentId)
           && (existing().userId == request.auth.uid || isAdmin());
       }
+    }
+
+    // 1D. Dreamweaver-Exclusive Archive Entities (/dreamweaverEntities/{entityId})
+    match /dreamweaverEntities/{entityId} {
+      allow get: if isValidId(entityId)
+        && ((existing().isPublished == true && isDreamweaver()) || isAdmin());
+
+      allow list: if (existing().isPublished == true && isDreamweaver()) || isAdmin();
+
+      allow create: if isVerifiedUser()
+        && isValidId(entityId)
+        && isValidArchiveEntity(incoming())
+        && incoming().visibility == 'dreamweaver'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+
+      allow update: if isVerifiedUser()
+        && isValidId(entityId)
+        && isValidArchiveEntity(incoming())
+        && incoming().visibility == 'dreamweaver'
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isAdmin()
+        && (
+          // Action 1: Edit Dreamweaver-Exclusive Dossier, Display Image Framing, or External Links
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name',
+            'jpSubtitle',
+            'mode',
+            'visibility',
+            'anomalyClass',
+            'syncRate',
+            'tagline',
+            'appearance',
+            'personality',
+            'lore',
+            'greeting',
+            'secretThought',
+            'author',
+            'coordinates',
+            'tags',
+            'avatarUrl',
+            'avatarPosX',
+            'avatarPosY',
+            'avatarScale',
+            'avatarFit',
+            'videoUrl',
+            'aiStudioUrl',
+            'guideDocUrl',
+            'svgArtVariant',
+            'isPublished',
+            'updatedAt'
+          ])
+        );
+
+      allow delete: if isVerifiedUser() && isValidId(entityId) && isAdmin();
+
+      // 1D-a. Dreamweaver Entity Likes (/dreamweaverEntities/{entityId}/likes/{userId})
+      match /likes/{userId} {
+        allow get: if isValidId(entityId)
+          && isValidId(userId)
+          && (
+            (isDreamweaver() && request.auth.uid == userId) ||
+            isAdmin()
+          );
+
+        allow list: if isValidId(entityId)
+          && existing().entityId == entityId
+          && (
+            (isDreamweaver() && get(/databases/$(database)/documents/dreamweaverEntities/$(entityId)).data.isPublished == true) ||
+            isAdmin()
+          );
+
+        allow create: if isVerifiedUser()
+          && isValidId(entityId)
+          && isValidId(userId)
+          && request.auth.uid == userId
+          && isValidEntityLike(incoming())
+          && incoming().entityId == entityId
+          && incoming().createdAt == request.time
+          && (
+            (isDreamweaver() && get(/databases/$(database)/documents/dreamweaverEntities/$(entityId)).data.isPublished == true) ||
+            isAdmin()
+          );
+
+        allow update: if false;
+
+        allow delete: if isVerifiedUser()
+          && isValidId(entityId)
+          && isValidId(userId)
+          && ((isDreamweaver() && request.auth.uid == userId) || isAdmin());
+      }
+
+      // 1D-b. Dreamweaver Entity Comments (/dreamweaverEntities/{entityId}/comments/{commentId})
+      match /comments/{commentId} {
+        allow get: if isValidId(entityId)
+          && isValidId(commentId)
+          && (
+            (isDreamweaver() && get(/databases/$(database)/documents/dreamweaverEntities/$(entityId)).data.isPublished == true) ||
+            isAdmin()
+          );
+
+        allow list: if isValidId(entityId)
+          && existing().entityId == entityId
+          && (
+            (isDreamweaver() && get(/databases/$(database)/documents/dreamweaverEntities/$(entityId)).data.isPublished == true) ||
+            isAdmin()
+          );
+
+        allow create: if isVerifiedUser()
+          && isValidId(entityId)
+          && isValidId(commentId)
+          && isValidEntityComment(incoming())
+          && incoming().entityId == entityId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (incoming().isOwnerAuthor == false || isAdmin())
+          && (
+            (isDreamweaver() && get(/databases/$(database)/documents/dreamweaverEntities/$(entityId)).data.isPublished == true) ||
+            isAdmin()
+          );
+
+        allow update: if isVerifiedUser()
+          && isValidId(entityId)
+          && isValidId(commentId)
+          && isValidEntityComment(incoming())
+          && isDreamweaver()
+          && existing().userId == request.auth.uid
+          && incoming().entityId == existing().entityId
+          && incoming().userId == existing().userId
+          && incoming().isOwnerAuthor == existing().isOwnerAuthor
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'content',
+              'authorName',
+              'authorCallsign',
+              'authorTitle',
+              'authorAvatarUrl',
+              'updatedAt'
+            ])
+          );
+
+        allow delete: if isVerifiedUser()
+          && isValidId(entityId)
+          && isValidId(commentId)
+          && (existing().userId == request.auth.uid || isAdmin());
+      }
+    }
+
+    // 1E. Dreamweaver Role Grants Registry (/dreamweavers/{emailId}) — Private PII-Isolated RBAC Table
+    match /dreamweavers/{emailId} {
+      allow get: if isVerifiedUser()
+        && isValidEmailDocId(emailId)
+        && (
+          (request.auth.token.email is string && request.auth.token.email.lower() == emailId) ||
+          isAdmin()
+        );
+
+      // Strictly Owner-only list to prevent email enumeration
+      allow list: if isAdmin();
+
+      allow create: if isVerifiedUser()
+        && isValidEmailDocId(emailId)
+        && isValidDreamweaverGrant(incoming())
+        && incoming().email == emailId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+
+      allow update: if isVerifiedUser()
+        && isValidEmailDocId(emailId)
+        && isValidDreamweaverGrant(incoming())
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isAdmin()
+        && (
+          // Action 1: Owner updates Dreamweaver grant status, display name, or internal note
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'active',
+            'displayName',
+            'note',
+            'grantedBy',
+            'updatedAt'
+          ])
+        );
+
+      allow delete: if isVerifiedUser() && isValidEmailDocId(emailId) && isAdmin();
+    }
+
+    // 1F. Dreamweaver Access Requests Inbox (/dreamweaverRequests/{userId}) — PII-Isolated Request Queue
+    match /dreamweaverRequests/{userId} {
+      allow get: if isVerifiedUser()
+        && isValidId(userId)
+        && (request.auth.uid == userId || isAdmin());
+
+      // Owner can list full request queue; verified users can only list their own request
+      allow list: if isAdmin() || (isVerifiedUser() && existing().userId == request.auth.uid);
+
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidDreamweaverRequest(incoming())
+        && incoming().userId == request.auth.uid
+        && request.auth.token.email is string
+        && incoming().requesterEmail == request.auth.token.email.lower()
+        && incoming().status == 'pending'
+        && !('ownerReply' in incoming())
+        && !('reviewedBy' in incoming())
+        && !('reviewedAt' in incoming())
+        && incoming().submittedAt == request.time
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidDreamweaverRequest(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Verified Owner Approves or Rejects Dreamweaver Request
+          (
+            isAdmin()
+            && incoming().requesterEmail == existing().requesterEmail
+            && incoming().submittedAt == existing().submittedAt
+            && incoming().reviewedBy == request.auth.uid
+            && incoming().reviewedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status',
+              'ownerReply',
+              'reviewedBy',
+              'reviewedAt',
+              'updatedAt'
+            ])
+          ) ||
+          // Action 2: Submitting User Edits or Resubmits Request (Locked to pending; cannot overwrite an active approved grant)
+          (
+            request.auth.uid == userId
+            && (existing().status != 'approved' || !isDreamweaver())
+            && incoming().status == 'pending'
+            && request.auth.token.email is string
+            && incoming().requesterEmail == request.auth.token.email.lower()
+            && !('ownerReply' in incoming())
+            && !('reviewedBy' in incoming())
+            && !('reviewedAt' in incoming())
+            && incoming().submittedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'requesterEmail',
+              'requesterName',
+              'requesterCallsign',
+              'reason',
+              'status',
+              'ownerReply',
+              'reviewedBy',
+              'reviewedAt',
+              'submittedAt',
+              'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(userId)
+        && (
+          isAdmin() ||
+          (request.auth.uid == userId && (existing().status != 'approved' || !isDreamweaver()))
+        );
     }
 
     // 2. Age Verification Requests / Owner Inbox (/ageVerifications/{userId})
@@ -930,6 +1298,10 @@ service cloud.firestore {
               exists(/databases/$(database)/documents/contaminatedEntities/$(entityId)) &&
               get(/databases/$(database)/documents/contaminatedEntities/$(entityId)).data.isPublished == true &&
               isAgeVerified()
+            ) || (
+              exists(/databases/$(database)/documents/dreamweaverEntities/$(entityId)) &&
+              get(/databases/$(database)/documents/dreamweaverEntities/$(entityId)).data.isPublished == true &&
+              isDreamweaver()
             ) || isAdmin()
           );
 

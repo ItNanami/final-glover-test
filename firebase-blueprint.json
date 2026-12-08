@@ -29,6 +29,11 @@
           "description": "Phân khu lưu trữ.",
           "enum": ["VESSEL // 1:1", "LIMINAL // OPW", "CONTAMINATED // 18+"]
         },
+        "visibility": {
+          "type": "string",
+          "description": "Chế độ hiển thị & quyền truy cập hồ sơ: public (Công Khai) hoặc dreamweaver (Chỉ tài khoản Kẻ Dệt Mộng).",
+          "enum": ["public", "dreamweaver"]
+        },
         "anomalyClass": {
           "type": "string",
           "description": "Cấp độ dị thường.",
@@ -656,6 +661,134 @@
         "updatedAt"
       ]
     },
+    "DreamweaverGrant": {
+      "title": "DreamweaverGrant",
+      "description": "Bản ghi cấp quyền Kẻ Dệt Mộng do Chủ Quán quản lý theo email Google chuẩn hóa (chỉ Chủ Quán và chính chủ email đã xác thực mới được đọc).",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "description": "Địa chỉ email Google viết thường được cấp quyền Kẻ Dệt Mộng.",
+          "minLength": 5,
+          "maxLength": 160,
+          "pattern": "^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$"
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Trạng thái kích hoạt quyền Kẻ Dệt Mộng (true = đang có quyền, false = tạm khóa)."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Tên gợi nhớ tùy chọn của tài khoản Kẻ Dệt Mộng.",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "note": {
+          "type": "string",
+          "description": "Ghi chú cấp quyền nội bộ của Chủ Quán.",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "grantedBy": {
+          "type": "string",
+          "description": "UID Firebase của Chủ Quán thực hiện cấp quyền.",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["email", "active", "grantedBy", "createdAt", "updatedAt"]
+    },
+    "DreamweaverAccessRequest": {
+      "title": "DreamweaverAccessRequest",
+      "description": "Yêu cầu xin cấp quyền Kẻ Dệt Mộng do Người Sang Đường đã đăng nhập Google gửi trực tiếp tới hòm thư Chủ Quán (mỗi UID tối đa 1 yêu cầu đang mở).",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "UID Firebase của người gửi yêu cầu.",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "requesterEmail": {
+          "type": "string",
+          "description": "Email Google đã xác thực viết thường của người gửi yêu cầu (khớp với token đăng nhập).",
+          "minLength": 5,
+          "maxLength": 160,
+          "pattern": "^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$"
+        },
+        "requesterName": {
+          "type": "string",
+          "description": "Tên hiển thị của người gửi yêu cầu.",
+          "minLength": 2,
+          "maxLength": 50
+        },
+        "requesterCallsign": {
+          "type": "string",
+          "description": "Mã tín hiệu (@callsign) của người gửi.",
+          "minLength": 2,
+          "maxLength": 32,
+          "pattern": "^@[a-zA-Z0-9_\\-]+$"
+        },
+        "reason": {
+          "type": "string",
+          "description": "Lý do / lời nhắn gửi Chủ Quán xin gia nhập tầng Kẻ Dệt Mộng.",
+          "minLength": 10,
+          "maxLength": 400
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"],
+          "description": "Trạng thái xét duyệt yêu cầu cấp quyền Kẻ Dệt Mộng."
+        },
+        "ownerReply": {
+          "type": "string",
+          "description": "Phản hồi tùy chọn từ Chủ Quán khi duyệt hoặc từ chối.",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "reviewedBy": {
+          "type": "string",
+          "description": "UID Chủ Quán đã xét duyệt yêu cầu.",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "reviewedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "submittedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "requesterEmail",
+        "requesterName",
+        "requesterCallsign",
+        "reason",
+        "status",
+        "submittedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
     "ConnectionProbe": {
       "title": "ConnectionProbe",
       "description": "Tài liệu kiểm tra kết nối máy chủ Firestore khi khởi động.",
@@ -670,7 +803,7 @@
   "firestore": {
     "/entities/{entityId}": {
       "schema": { "$ref": "#/entities/ArchiveEntity" },
-      "description": "Danh sách nhân vật và cõi giới phổ thông (Tần Số Đơn & Vùng Nhiễu Sóng) công khai cho khách đọc, chỉ Chủ Sở Hữu mới được thêm, sửa, xóa."
+      "description": "Danh sách nhân vật và cõi giới phổ thông công khai (visibility = public), chỉ Chủ Sở Hữu mới được thêm, sửa, xóa."
     },
     "/entities/{entityId}/likes/{userId}": {
       "schema": { "$ref": "#/entities/EntityLike" },
@@ -682,7 +815,7 @@
     },
     "/contaminatedEntities/{entityId}": {
       "schema": { "$ref": "#/entities/ArchiveEntity" },
-      "description": "Kho hồ sơ Tần Số Ô Nhiễm (CONTAMINATED // 18+) — chỉ tài khoản đã được Chủ Quán duyệt xác minh độ tuổi (ageVerifications/{uid}.status == 'approved') hoặc Chủ Quán mới có quyền đọc."
+      "description": "Kho hồ sơ Tần Số Ô Nhiễm (CONTAMINATED // 18+) công khai có điều kiện tuổi — chỉ tài khoản đã được Chủ Quán duyệt xác minh độ tuổi (ageVerifications/{uid}.status == 'approved') hoặc Chủ Quán mới có quyền đọc."
     },
     "/contaminatedEntities/{entityId}/likes/{userId}": {
       "schema": { "$ref": "#/entities/EntityLike" },
@@ -691,6 +824,26 @@
     "/contaminatedEntities/{entityId}/comments/{commentId}": {
       "schema": { "$ref": "#/entities/EntityComment" },
       "description": "Bình luận trên hồ sơ Tần Số Ô Nhiễm — chỉ dành cho tài khoản đã xác minh độ tuổi hoặc Chủ Quán."
+    },
+    "/dreamweaverEntities/{entityId}": {
+      "schema": { "$ref": "#/entities/ArchiveEntity" },
+      "description": "Kho hồ sơ chế độ Kẻ Dệt Mộng (visibility = dreamweaver) — cách ly hoàn toàn khỏi khách công khai, chỉ tài khoản được Chủ Quán cấp quyền Kẻ Dệt Mộng đang hoạt động (/dreamweavers/{email}.active == true) hoặc Chủ Quán mới nhìn thấy và truy cập."
+    },
+    "/dreamweaverEntities/{entityId}/likes/{userId}": {
+      "schema": { "$ref": "#/entities/EntityLike" },
+      "description": "Lượt thích trên hồ sơ Kẻ Dệt Mộng — chỉ dành cho tài khoản Kẻ Dệt Mộng hoặc Chủ Quán."
+    },
+    "/dreamweaverEntities/{entityId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/EntityComment" },
+      "description": "Bình luận trên hồ sơ Kẻ Dệt Mộng — chỉ dành cho tài khoản Kẻ Dệt Mộng hoặc Chủ Quán."
+    },
+    "/dreamweavers/{emailId}": {
+      "schema": { "$ref": "#/entities/DreamweaverGrant" },
+      "description": "Danh sách tài khoản được Chủ Quán cấp quyền Kẻ Dệt Mộng theo địa chỉ email Google viết thường (PII riêng tư: chỉ Chủ Quán và chính chủ email đã xác thực được đọc, chỉ Chủ Quán được cấp/sửa/thu hồi)."
+    },
+    "/dreamweaverRequests/{userId}": {
+      "schema": { "$ref": "#/entities/DreamweaverAccessRequest" },
+      "description": "Hòm thư yêu cầu cấp quyền Kẻ Dệt Mộng: mỗi người dùng gửi tối đa 1 yêu cầu theo UID kèm email Google xác thực, chỉ người gửi và Chủ Quán được đọc; khi Chủ Quán duyệt sẽ đồng thời cấp quyền vào /dreamweavers/{email}."
     },
     "/ageVerifications/{userId}": {
       "schema": { "$ref": "#/entities/AgeVerificationRequest" },

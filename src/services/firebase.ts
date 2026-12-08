@@ -29,11 +29,15 @@ import firebaseConfig from '../../firebase-applet-config.json';
 import type {
   AgeVerificationRequest,
   AgeVerificationSubmissionDraft,
+  DreamweaverAccessRequest,
+  DreamweaverGrant,
+  DreamweaverRequestSubmissionDraft,
   Entity,
   EntityComment,
   EntityDraft,
   EntityMode,
   EntityStabilitySummary,
+  EntityVisibility,
   PasserbyProfile,
   PasserbyProfileDraft,
   SavedEntityRecord,
@@ -42,13 +46,19 @@ import type {
 import {
   buildDefaultPasserbyProfile,
   clampInt,
+  DREAMWEAVER_EMAIL_REGEX,
   isContaminatedEntity,
+  isDreamweaverEntity,
   isValidProofImageDataUrl,
   normalizeCallsign,
+  normalizeDreamweaverEmail,
+  normalizeEntityVisibility,
   sanitizeDisplayImageUrl,
   sanitizeHttpsUrl,
   validateAgeVerificationDraft,
   validateCommentContent,
+  validateDreamweaverGrantInput,
+  validateDreamweaverRequestDraft,
 } from '../utils/archiveLogic';
 
 export const OWNER_EMAIL = 'qtieu9473@gmail.com';
@@ -192,11 +202,18 @@ function timestampToIso(val: unknown): string {
   return new Date().toISOString();
 }
 
-export function getEntityCollectionName(mode?: EntityMode): 'entities' | 'contaminatedEntities' {
+export function getEntityCollectionName(
+  mode?: EntityMode,
+  visibility?: EntityVisibility
+): 'entities' | 'contaminatedEntities' | 'dreamweaverEntities' {
+  if (isDreamweaverEntity(visibility)) return 'dreamweaverEntities';
   return isContaminatedEntity(mode) ? 'contaminatedEntities' : 'entities';
 }
 
-export function parseEntityDoc(raw: Record<string, unknown>): Entity {
+export function parseEntityDoc(
+  raw: Record<string, unknown>,
+  defaultVisibility: EntityVisibility = 'public'
+): Entity {
   return {
     id: String(raw.id || '#SRPH-000'),
     name: String(raw.name || ''),
@@ -207,6 +224,10 @@ export function parseEntityDoc(raw: Record<string, unknown>): Entity {
         : raw.mode === 'LIMINAL // OPW'
           ? 'LIMINAL // OPW'
           : 'VESSEL // 1:1',
+    visibility:
+      raw.visibility === 'dreamweaver' || raw.visibility === 'public'
+        ? raw.visibility
+        : defaultVisibility,
     anomalyClass:
       raw.anomalyClass === 'Seraphic' || raw.anomalyClass === 'Euclid' || raw.anomalyClass === 'Safe'
         ? raw.anomalyClass
@@ -276,6 +297,7 @@ function buildSanitizedEntityFields(
         : draft.mode === 'LIMINAL // OPW'
           ? 'LIMINAL // OPW'
           : 'VESSEL // 1:1',
+    visibility: normalizeEntityVisibility(draft.visibility),
     anomalyClass:
       draft.anomalyClass === 'Seraphic' || draft.anomalyClass === 'Safe'
         ? draft.anomalyClass
@@ -529,12 +551,45 @@ export function subscribeContaminatedArchive(
   );
 }
 
+export function subscribeDreamweaverArchive(
+  enabled: boolean,
+  onEntities: (entities: Entity[]) => void
+): () => void {
+  if (!enabled) {
+    onEntities([]);
+    return () => {};
+  }
+
+  const colPath = 'dreamweaverEntities';
+  const q = query(
+    collection(db, colPath),
+    where('isPublished', '==', true),
+    limit(50)
+  );
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list = snapshot.docs.map((d) =>
+        parseEntityDoc(d.data() as Record<string, unknown>, 'dreamweaver')
+      );
+      list.sort((a, b) => b.id.localeCompare(a.id));
+      onEntities(list);
+    },
+    (error) => {
+      console.error('Dreamweaver archive snapshot error:', colPath, error);
+      onEntities([]);
+    }
+  );
+}
+
 export async function saveEntityToCloud(
   displayId: string,
   draft: EntityDraft,
   coordinates: string,
   isExistingUpdate: boolean,
-  previousMode?: EntityMode
+  previousMode?: EntityMode,
+  previousVisibility?: EntityVisibility
 ): Promise<void> {
   const user = auth.currentUser;
   if (!isVerifiedOwnerUser(user) || !user) {
@@ -542,10 +597,12 @@ export async function saveEntityToCloud(
   }
 
   const docId = toFirestoreEntityDocId(displayId);
-  const targetCollection = getEntityCollectionName(draft.mode);
-  const prevCollection = previousMode
-    ? getEntityCollectionName(previousMode)
-    : targetCollection;
+  const nextVisibility = normalizeEntityVisibility(draft.visibility);
+  const targetCollection = getEntityCollectionName(draft.mode, nextVisibility);
+  const prevCollection =
+    previousMode !== undefined || previousVisibility !== undefined
+      ? getEntityCollectionName(previousMode, previousVisibility)
+      : targetCollection;
   const path = `${targetCollection}/${docId}`;
   const docRef = doc(db, targetCollection, docId);
 
@@ -592,14 +649,15 @@ export async function saveEntityToCloud(
 
 export async function deleteEntityFromCloud(
   displayId: string,
-  mode?: EntityMode
+  mode?: EntityMode,
+  visibility?: EntityVisibility
 ): Promise<void> {
   const user = auth.currentUser;
   if (!isVerifiedOwnerUser(user)) {
     throw new Error('Chỉ Chủ Sở Hữu mới có quyền xóa nhân vật.');
   }
   const docId = toFirestoreEntityDocId(displayId);
-  const colName = getEntityCollectionName(mode);
+  const colName = getEntityCollectionName(mode, visibility);
   const path = `${colName}/${docId}`;
   try {
     await deleteDoc(doc(db, colName, docId));
@@ -781,7 +839,7 @@ export async function syncEntityTagUpdatesToCloud(affectedEntities: Entity[]): P
 
     for (const ent of affectedEntities) {
       const docId = toFirestoreEntityDocId(ent.id);
-      const colName = getEntityCollectionName(ent.mode);
+      const colName = getEntityCollectionName(ent.mode, ent.visibility);
       const ref = doc(db, colName, docId);
       const snap = await getDoc(ref);
       if (!snap.exists()) continue;
@@ -1049,10 +1107,11 @@ export async function toggleSaveEntityInCloud(
 
 export async function fetchEntityLikeCount(
   entityDisplayId: string,
-  mode?: EntityMode
+  mode?: EntityMode,
+  visibility?: EntityVisibility
 ): Promise<number> {
   const entityDocId = toFirestoreEntityDocId(entityDisplayId);
-  const colName = getEntityCollectionName(mode);
+  const colName = getEntityCollectionName(mode, visibility);
   try {
     const q = query(
       collection(db, colName, entityDocId, 'likes'),
@@ -1076,10 +1135,10 @@ export async function fetchEntityStabilitySummaries(
     entities.map(async (entity) => {
       const key = entity.id.toUpperCase();
       const entityDocId = toFirestoreEntityDocId(entity.id);
-      const colName = getEntityCollectionName(entity.mode);
+      const colName = getEntityCollectionName(entity.mode, entity.visibility);
 
       const [likeCount, hasLiked] = await Promise.all([
-        fetchEntityLikeCount(entity.id, entity.mode),
+        fetchEntityLikeCount(entity.id, entity.mode, entity.visibility),
         uid
           ? getDoc(doc(db, colName, entityDocId, 'likes', uid))
               .then((snap) => snap.exists())
@@ -1105,13 +1164,14 @@ export function subscribeEntityEngagement(
     onUserLiked: (liked: boolean) => void;
     onComments: (comments: EntityComment[]) => void;
   },
-  mode?: EntityMode
+  mode?: EntityMode,
+  visibility?: EntityVisibility
 ): () => void {
   const entityDocId = toFirestoreEntityDocId(entityDisplayId);
-  const colName = getEntityCollectionName(mode);
+  const colName = getEntityCollectionName(mode, visibility);
   let active = true;
 
-  void fetchEntityLikeCount(entityDisplayId, mode).then((cnt) => {
+  void fetchEntityLikeCount(entityDisplayId, mode, visibility).then((cnt) => {
     if (active) callbacks.onLikeCount(cnt);
   });
 
@@ -1179,7 +1239,8 @@ export function subscribeEntityEngagement(
 export async function toggleEntityLikeInCloud(
   entityDisplayId: string,
   currentlyLiked: boolean,
-  mode?: EntityMode
+  mode?: EntityMode,
+  visibility?: EntityVisibility
 ): Promise<boolean> {
   const user = auth.currentUser;
   if (!user || !user.emailVerified) {
@@ -1187,7 +1248,7 @@ export async function toggleEntityLikeInCloud(
   }
 
   const entityDocId = toFirestoreEntityDocId(entityDisplayId);
-  const colName = getEntityCollectionName(mode);
+  const colName = getEntityCollectionName(mode, visibility);
   const path = `${colName}/${entityDocId}/likes/${user.uid}`;
   const docRef = doc(db, colName, entityDocId, 'likes', user.uid);
 
@@ -1216,7 +1277,8 @@ export async function addEntityCommentToCloud(
   rawContent: string,
   profile: PasserbyProfile,
   isOwner: boolean,
-  mode?: EntityMode
+  mode?: EntityMode,
+  visibility?: EntityVisibility
 ): Promise<void> {
   const user = auth.currentUser;
   if (!user || !user.emailVerified) {
@@ -1229,7 +1291,7 @@ export async function addEntityCommentToCloud(
   }
 
   const entityDocId = toFirestoreEntityDocId(entityDisplayId);
-  const colName = getEntityCollectionName(mode);
+  const colName = getEntityCollectionName(mode, visibility);
   const commentId = `cmt_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   const path = `${colName}/${entityDocId}/comments/${commentId}`;
   const docRef = doc(db, colName, entityDocId, 'comments', commentId);
@@ -1260,7 +1322,8 @@ export async function addEntityCommentToCloud(
 export async function deleteEntityCommentFromCloud(
   entityDisplayId: string,
   commentId: string,
-  mode?: EntityMode
+  mode?: EntityMode,
+  visibility?: EntityVisibility
 ): Promise<void> {
   const user = auth.currentUser;
   if (!user || !user.emailVerified) {
@@ -1268,7 +1331,7 @@ export async function deleteEntityCommentFromCloud(
   }
 
   const entityDocId = toFirestoreEntityDocId(entityDisplayId);
-  const colName = getEntityCollectionName(mode);
+  const colName = getEntityCollectionName(mode, visibility);
   const path = `${colName}/${entityDocId}/comments/${commentId}`;
   try {
     await deleteDoc(doc(db, colName, entityDocId, 'comments', commentId));
@@ -1524,3 +1587,421 @@ export async function deleteAgeVerificationInCloud(
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
+
+// ============================================================================
+// Dreamweaver Role Management Services (/dreamweavers/{emailId})
+// ============================================================================
+
+function parseDreamweaverGrantDoc(
+  raw: Record<string, unknown>,
+  fallbackEmail: string
+): DreamweaverGrant {
+  return {
+    email:
+      typeof raw.email === 'string' && raw.email.trim()
+        ? normalizeDreamweaverEmail(raw.email)
+        : normalizeDreamweaverEmail(fallbackEmail),
+    active: raw.active === true,
+    displayName:
+      typeof raw.displayName === 'string' && raw.displayName.trim()
+        ? raw.displayName.trim().slice(0, 60)
+        : undefined,
+    note:
+      typeof raw.note === 'string' && raw.note.trim() ? raw.note.trim().slice(0, 200) : undefined,
+    grantedBy: typeof raw.grantedBy === 'string' ? raw.grantedBy : '',
+    createdAt: timestampToIso(raw.createdAt),
+    updatedAt: timestampToIso(raw.updatedAt),
+  };
+}
+
+export function subscribeUserDreamweaverStatus(
+  user: User,
+  onIsDreamweaver: (active: boolean) => void
+): () => void {
+  if (!user.emailVerified || !user.email) {
+    onIsDreamweaver(false);
+    return () => {};
+  }
+
+  const normalizedEmail = normalizeDreamweaverEmail(user.email);
+  if (!DREAMWEAVER_EMAIL_REGEX.test(normalizedEmail)) {
+    onIsDreamweaver(false);
+    return () => {};
+  }
+
+  const path = `dreamweavers/${normalizedEmail}`;
+  const docRef = doc(db, 'dreamweavers', normalizedEmail);
+
+  return onSnapshot(
+    docRef,
+    (snap) => {
+      if (!snap.exists()) {
+        onIsDreamweaver(false);
+        return;
+      }
+      onIsDreamweaver(snap.data().active === true);
+    },
+    (error) => {
+      console.error('Dreamweaver status snapshot error:', path, error);
+      onIsDreamweaver(false);
+    }
+  );
+}
+
+export function subscribeOwnerDreamweavers(
+  onGrants: (grants: DreamweaverGrant[]) => void
+): () => void {
+  const colPath = 'dreamweavers';
+  const q = query(collection(db, colPath), limit(100));
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list = snapshot.docs.map((d) =>
+        parseDreamweaverGrantDoc(d.data() as Record<string, unknown>, d.id)
+      );
+      list.sort((a, b) => {
+        if (a.active !== b.active) return a.active ? -1 : 1;
+        return b.updatedAt.localeCompare(a.updatedAt);
+      });
+      onGrants(list);
+    },
+    (error) => {
+      console.error('Owner dreamweavers snapshot error:', colPath, error);
+      onGrants([]);
+    }
+  );
+}
+
+export async function grantDreamweaverRoleInCloud(input: {
+  email: string;
+  displayName?: string;
+  note?: string;
+}): Promise<void> {
+  const user = auth.currentUser;
+  if (!isVerifiedOwnerUser(user) || !user) {
+    throw new Error('Chỉ Chủ Quán mới có quyền cấp vai trò Kẻ Dệt Mộng.');
+  }
+
+  const check = validateDreamweaverGrantInput(input);
+  if (!check.valid) {
+    const firstErr = Object.values(check.errors)[0] || 'Thông tin tài khoản không hợp lệ.';
+    throw new Error(firstErr);
+  }
+
+  const emailKey = check.normalizedEmail;
+  const path = `dreamweavers/${emailKey}`;
+  const docRef = doc(db, 'dreamweavers', emailKey);
+  const safeDisplayName = input.displayName?.trim().slice(0, 60) || '';
+  const safeNote = input.note?.trim().slice(0, 200) || '';
+
+  try {
+    const snap = await getDoc(docRef);
+    if (snap.exists()) {
+      await updateDoc(docRef, {
+        active: true,
+        displayName: safeDisplayName ? safeDisplayName : deleteField(),
+        note: safeNote ? safeNote : deleteField(),
+        grantedBy: user.uid,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(docRef, {
+        email: emailKey,
+        active: true,
+        ...(safeDisplayName ? { displayName: safeDisplayName } : {}),
+        ...(safeNote ? { note: safeNote } : {}),
+        grantedBy: user.uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function toggleDreamweaverActiveInCloud(
+  email: string,
+  active: boolean
+): Promise<void> {
+  const user = auth.currentUser;
+  if (!isVerifiedOwnerUser(user) || !user) {
+    throw new Error('Chỉ Chủ Quán mới có quyền thay đổi trạng thái Kẻ Dệt Mộng.');
+  }
+
+  const emailKey = normalizeDreamweaverEmail(email);
+  const path = `dreamweavers/${emailKey}`;
+  try {
+    await updateDoc(doc(db, 'dreamweavers', emailKey), {
+      active: Boolean(active),
+      grantedBy: user.uid,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function revokeDreamweaverRoleInCloud(email: string): Promise<void> {
+  const user = auth.currentUser;
+  if (!isVerifiedOwnerUser(user) || !user) {
+    throw new Error('Chỉ Chủ Quán mới có quyền thu hồi vai trò Kẻ Dệt Mộng.');
+  }
+
+  const emailKey = normalizeDreamweaverEmail(email);
+  const path = `dreamweavers/${emailKey}`;
+  try {
+    await deleteDoc(doc(db, 'dreamweavers', emailKey));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+// ============================================================================
+// Dreamweaver Access Request Services (/dreamweaverRequests/{userId})
+// ============================================================================
+
+function parseDreamweaverRequestDoc(
+  raw: Record<string, unknown>,
+  fallbackUserId: string
+): DreamweaverAccessRequest {
+  const rawStatus = raw.status;
+  const status: DreamweaverAccessRequest['status'] =
+    rawStatus === 'approved' || rawStatus === 'rejected' ? rawStatus : 'pending';
+
+  return {
+    userId: typeof raw.userId === 'string' && raw.userId.trim() ? raw.userId : fallbackUserId,
+    requesterEmail:
+      typeof raw.requesterEmail === 'string'
+        ? normalizeDreamweaverEmail(raw.requesterEmail)
+        : '',
+    requesterName:
+      typeof raw.requesterName === 'string' && raw.requesterName.trim()
+        ? raw.requesterName.trim().slice(0, 50)
+        : 'Người Sang Đường',
+    requesterCallsign:
+      typeof raw.requesterCallsign === 'string' && raw.requesterCallsign.trim()
+        ? raw.requesterCallsign.trim().slice(0, 32)
+        : '@passerby',
+    reason: typeof raw.reason === 'string' ? raw.reason.trim().slice(0, 400) : '',
+    status,
+    ownerReply:
+      typeof raw.ownerReply === 'string' && raw.ownerReply.trim()
+        ? raw.ownerReply.trim().slice(0, 300)
+        : undefined,
+    reviewedBy: typeof raw.reviewedBy === 'string' ? raw.reviewedBy : undefined,
+    reviewedAt: raw.reviewedAt ? timestampToIso(raw.reviewedAt) : undefined,
+    submittedAt: timestampToIso(raw.submittedAt),
+    createdAt: timestampToIso(raw.createdAt),
+    updatedAt: timestampToIso(raw.updatedAt),
+  };
+}
+
+export function subscribeUserDreamweaverRequest(
+  uid: string,
+  onRequest: (request: DreamweaverAccessRequest | null) => void
+): () => void {
+  if (!uid) {
+    onRequest(null);
+    return () => {};
+  }
+
+  const path = `dreamweaverRequests/${uid}`;
+  const docRef = doc(db, 'dreamweaverRequests', uid);
+
+  return onSnapshot(
+    docRef,
+    (snap) => {
+      if (!snap.exists()) {
+        onRequest(null);
+        return;
+      }
+      onRequest(parseDreamweaverRequestDoc(snap.data() as Record<string, unknown>, uid));
+    },
+    (error) => {
+      console.error('Dreamweaver request snapshot error:', path, error);
+      onRequest(null);
+    }
+  );
+}
+
+export function subscribeOwnerDreamweaverRequests(
+  onRequests: (requests: DreamweaverAccessRequest[]) => void
+): () => void {
+  const colPath = 'dreamweaverRequests';
+  const q = query(collection(db, colPath), limit(100));
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list = snapshot.docs.map((d) =>
+        parseDreamweaverRequestDoc(d.data() as Record<string, unknown>, d.id)
+      );
+      list.sort((a, b) => {
+        const rank = (s: DreamweaverAccessRequest['status']) =>
+          s === 'pending' ? 0 : s === 'rejected' ? 1 : 2;
+        const diff = rank(a.status) - rank(b.status);
+        if (diff !== 0) return diff;
+        return b.submittedAt.localeCompare(a.submittedAt);
+      });
+      onRequests(list);
+    },
+    (error) => {
+      console.error('Owner dreamweaver requests snapshot error:', colPath, error);
+      onRequests([]);
+    }
+  );
+}
+
+export async function submitDreamweaverAccessRequest(
+  draft: Omit<DreamweaverRequestSubmissionDraft, 'requesterEmail'>
+): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified || !user.email) {
+    throw new Error('Vui lòng đăng nhập tài khoản Google đã xác thực để gửi yêu cầu.');
+  }
+
+  const normalizedEmail = normalizeDreamweaverEmail(user.email);
+  const normalizedCallsign = normalizeCallsign(draft.requesterCallsign || '@passerby');
+  const trimmedName = (draft.requesterName || '').trim().slice(0, 50);
+  const trimmedReason = (draft.reason || '').trim().slice(0, 400);
+
+  const check = validateDreamweaverRequestDraft({
+    requesterEmail: normalizedEmail,
+    requesterName: trimmedName,
+    requesterCallsign: normalizedCallsign,
+    reason: trimmedReason,
+  });
+
+  if (!check.valid) {
+    const firstErr = Object.values(check.errors)[0] || 'Thông tin yêu cầu không hợp lệ.';
+    throw new Error(firstErr);
+  }
+
+  const path = `dreamweaverRequests/${user.uid}`;
+  const docRef = doc(db, 'dreamweaverRequests', user.uid);
+
+  try {
+    const snap = await getDoc(docRef);
+    if (snap.exists()) {
+      await updateDoc(docRef, {
+        requesterEmail: normalizedEmail,
+        requesterName: trimmedName,
+        requesterCallsign: normalizedCallsign,
+        reason: trimmedReason,
+        status: 'pending',
+        ownerReply: deleteField(),
+        reviewedBy: deleteField(),
+        reviewedAt: deleteField(),
+        submittedAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(docRef, {
+        userId: user.uid,
+        requesterEmail: normalizedEmail,
+        requesterName: trimmedName,
+        requesterCallsign: normalizedCallsign,
+        reason: trimmedReason,
+        status: 'pending',
+        submittedAt: serverTimestamp(),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function withdrawDreamweaverAccessRequest(): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) {
+    throw new Error('Vui lòng đăng nhập tài khoản Google để thu hồi yêu cầu.');
+  }
+
+  const path = `dreamweaverRequests/${user.uid}`;
+  try {
+    await deleteDoc(doc(db, 'dreamweaverRequests', user.uid));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function reviewDreamweaverRequestInCloud(
+  request: DreamweaverAccessRequest,
+  decision: 'approved' | 'rejected',
+  ownerReply?: string
+): Promise<void> {
+  const user = auth.currentUser;
+  if (!isVerifiedOwnerUser(user) || !user) {
+    throw new Error('Chỉ Chủ Quán mới có quyền xét duyệt yêu cầu Kẻ Dệt Mộng.');
+  }
+
+  const safeReply = ownerReply?.trim().slice(0, 300) || '';
+  const reqRef = doc(db, 'dreamweaverRequests', request.userId);
+  const path = `dreamweaverRequests/${request.userId}`;
+
+  try {
+    const batch = writeBatch(db);
+    batch.update(reqRef, {
+      status: decision,
+      ownerReply: safeReply ? safeReply : deleteField(),
+      reviewedBy: user.uid,
+      reviewedAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    if (decision === 'approved') {
+      const emailKey = normalizeDreamweaverEmail(request.requesterEmail);
+      if (DREAMWEAVER_EMAIL_REGEX.test(emailKey)) {
+        const grantRef = doc(db, 'dreamweavers', emailKey);
+        const grantSnap = await getDoc(grantRef);
+        const safeDisplayName = request.requesterName.trim().slice(0, 60);
+        const autoNote = (
+          safeReply || `Duyệt từ yêu cầu (${request.requesterCallsign})`
+        ).slice(0, 200);
+
+        if (grantSnap.exists()) {
+          batch.update(grantRef, {
+            active: true,
+            ...(safeDisplayName ? { displayName: safeDisplayName } : {}),
+            note: autoNote,
+            grantedBy: user.uid,
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          batch.set(grantRef, {
+            email: emailKey,
+            active: true,
+            ...(safeDisplayName ? { displayName: safeDisplayName } : {}),
+            note: autoNote,
+            grantedBy: user.uid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+    }
+
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteDreamweaverRequestInCloud(targetUserId: string): Promise<void> {
+  const user = auth.currentUser;
+  if (!isVerifiedOwnerUser(user) || !user) {
+    throw new Error('Chỉ Chủ Quán mới có quyền xóa yêu cầu Kẻ Dệt Mộng.');
+  }
+
+  const path = `dreamweaverRequests/${targetUserId}`;
+  try {
+    await deleteDoc(doc(db, 'dreamweaverRequests', targetUserId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+

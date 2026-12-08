@@ -11,6 +11,7 @@ import {
   Compass,
   Inbox,
   Lock,
+  Moon,
   Pencil,
   Radio,
   Settings,
@@ -25,6 +26,9 @@ import type {
   AgeVerificationStatus,
   AnomalyClass,
   BgmPreset,
+  DreamweaverAccessRequest,
+  DreamweaverGrant,
+  DreamweaverRequestStatus,
   Entity,
   EntityDraft,
   EntityMode,
@@ -38,6 +42,7 @@ import type {
 import { SEED_ENTITIES } from './data/seedEntities';
 import {
   canAccessContaminatedFrequency,
+  canAccessDreamweaverEntities,
   DEFAULT_PRESET_TAGS,
   DEFAULT_SITE_CONFIG,
   deleteTagAcrossArchive,
@@ -47,6 +52,7 @@ import {
   generateEntityId,
   getDisplayImageStyle,
   isContaminatedEntity,
+  isDreamweaverEntity,
   mergeCustomTags,
   normalizeTag,
   renameTagAcrossArchive,
@@ -55,11 +61,15 @@ import {
 } from './utils/archiveLogic';
 import {
   deleteAgeVerificationInCloud,
+  deleteDreamweaverRequestInCloud,
   deleteEntityFromCloud,
   fetchEntityLikeCount,
   fetchEntityStabilitySummaries,
+  grantDreamweaverRoleInCloud,
   redactAgeVerificationProofInCloud,
   reviewAgeVerificationInCloud,
+  reviewDreamweaverRequestInCloud,
+  revokeDreamweaverRoleInCloud,
   saveEntityToCloud,
   savePasserbyProfileToCloud,
   saveSiteConfigToCloud,
@@ -68,23 +78,32 @@ import {
   signInWithGooglePasserby,
   signOutOwner,
   submitAgeVerificationProof,
+  submitDreamweaverAccessRequest,
   subscribeAuthState,
   subscribeContaminatedArchive,
+  subscribeDreamweaverArchive,
   subscribeOwnerAgeVerifications,
+  subscribeOwnerDreamweaverRequests,
+  subscribeOwnerDreamweavers,
   subscribePasserbyProfile,
   subscribePublicArchive,
   subscribeSavedEntities,
   subscribeUserAgeVerification,
+  subscribeUserDreamweaverRequest,
+  subscribeUserDreamweaverStatus,
   syncEntityTagUpdatesToCloud,
+  toggleDreamweaverActiveInCloud,
   toggleEntityLikeInCloud,
   toggleSaveEntityInCloud,
   withdrawAgeVerificationRequest,
+  withdrawDreamweaverAccessRequest,
 } from './services/firebase';
 import { bgmController } from './utils/bgmEngine';
 import { MainGateScreen } from './components/MainGateScreen';
 import { WatchingSeraph } from './components/WatchingSeraph';
 import { EntityCard, EmptyArchiveState } from './components/EntityCard';
 import { RealityCheckModal } from './components/RealityCheckModal';
+import { DreamweaverRequestModal } from './components/DreamweaverRequestModal';
 import { AmbienceSynthWidget } from './components/AmbienceSynthWidget';
 import { EntityDetailModal } from './components/EntityDetailModal';
 import { RegisterEntityModal } from './components/RegisterEntityModal';
@@ -133,6 +152,7 @@ export default function App() {
 
   const [standardEntities, setStandardEntities] = useState<Entity[]>(SEED_ENTITIES);
   const [contaminatedEntities, setContaminatedEntities] = useState<Entity[]>([]);
+  const [dreamweaverEntities, setDreamweaverEntities] = useState<Entity[]>([]);
   const [siteConfig, setSiteConfig] = useState<SiteConfig>(DEFAULT_SITE_CONFIG);
 
   const userChoseThemeRef = useRef(false);
@@ -151,23 +171,30 @@ export default function App() {
   const [selectedBgm, setSelectedBgm] = useState<BgmPreset>(DEFAULT_SITE_CONFIG.bgmPreset);
 
   // 3. Filtering State (Mode + 3-Level Noise Anomaly Filter + Search + Tags)
-  const [modeTab, setModeTab] = useState<'ALL' | EntityMode | 'SAVED'>('ALL');
+  const [modeTab, setModeTab] = useState<'ALL' | EntityMode | 'SAVED' | 'DREAMWEAVER'>('ALL');
   const [anomalyFilter, setAnomalyFilter] = useState<AnomalyClass | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [filterNewTagInput, setFilterNewTagInput] = useState('');
   const [isManagingTags, setIsManagingTags] = useState(false);
 
-  // 4. Passerby Profile, Saved Entities, Stability Summaries & Age Verification State
+  // 4. Passerby Profile, Saved Entities, Stability Summaries, Age Verification & Dreamweaver Role State
   const [passerbyProfile, setPasserbyProfile] = useState<PasserbyProfile | null>(null);
   const [savedRecords, setSavedRecords] = useState<SavedEntityRecord[]>([]);
+  const [isDreamweaver, setIsDreamweaver] = useState<boolean>(false);
   const [entityStabilityMap, setEntityStabilityMap] = useState<
     Record<string, EntityStabilitySummary>
   >({});
   const [likingEntityId, setLikingEntityId] = useState<string | null>(null);
   const [ageVerificationRecord, setAgeVerificationRecord] =
     useState<AgeVerificationRequest | null>(null);
+  const [dreamweaverRequestRecord, setDreamweaverRequestRecord] =
+    useState<DreamweaverAccessRequest | null>(null);
   const [ownerAgeVerifications, setOwnerAgeVerifications] = useState<AgeVerificationRequest[]>([]);
+  const [ownerDreamweavers, setOwnerDreamweavers] = useState<DreamweaverGrant[]>([]);
+  const [ownerDreamweaverRequests, setOwnerDreamweaverRequests] = useState<
+    DreamweaverAccessRequest[]
+  >([]);
   const [isPasserbyModalOpen, setIsPasserbyModalOpen] = useState(false);
   const [passerbyModalInitialTab, setPasserbyModalInitialTab] = useState<'profile' | 'saved'>('profile');
 
@@ -181,10 +208,11 @@ export default function App() {
 
   const [isOwnerPortalOpen, setIsOwnerPortalOpen] = useState(false);
   const [ownerPortalInitialTab, setOwnerPortalInitialTab] = useState<SiteDisplaySlot | null>(null);
-  const [ownerPortalInitialSection, setOwnerPortalInitialSection] = useState<'config' | 'inbox'>(
-    'config'
-  );
+  const [ownerPortalInitialSection, setOwnerPortalInitialSection] = useState<
+    'config' | 'inbox' | 'dreamweavers'
+  >('config');
   const [isRealityCheckOpen, setIsRealityCheckOpen] = useState(false);
+  const [isDreamweaverRequestOpen, setIsDreamweaverRequestOpen] = useState(false);
 
   const [isScanningRandom, setIsScanningRandom] = useState(false);
   const [scanningFreqDisplay, setScanningFreqDisplay] = useState('404.66 MHz');
@@ -289,65 +317,123 @@ export default function App() {
     };
   }, []);
 
-  // Subscribe to signed-in Passerby Profile, Saved Entities & Age Verification Status
+  // Subscribe to signed-in Passerby Profile, Saved Entities, Age Verification & Dreamweaver Role Status
   useEffect(() => {
     if (!authUser || !authUser.emailVerified) {
       setPasserbyProfile(null);
       setSavedRecords([]);
       setAgeVerificationRecord(null);
-      setModeTab((prev) => (prev === 'SAVED' ? 'ALL' : prev));
+      setDreamweaverRequestRecord(null);
+      setIsDreamweaver(false);
+      setModeTab((prev) => (prev === 'SAVED' || prev === 'DREAMWEAVER' ? 'ALL' : prev));
       return;
     }
 
     const unsubProfile = subscribePasserbyProfile(authUser, setPasserbyProfile);
     const unsubSaved = subscribeSavedEntities(authUser.uid, setSavedRecords);
     const unsubAgeVerify = subscribeUserAgeVerification(authUser.uid, setAgeVerificationRecord);
+    const unsubDreamweaver = subscribeUserDreamweaverStatus(authUser, setIsDreamweaver);
+    const unsubDreamweaverReq = subscribeUserDreamweaverRequest(
+      authUser.uid,
+      setDreamweaverRequestRecord
+    );
 
     return () => {
       unsubProfile();
       unsubSaved();
       unsubAgeVerify();
+      unsubDreamweaver();
+      unsubDreamweaverReq();
     };
   }, [authUser]);
 
-  // Subscribe to Owner Age Verification Inbox (strictly Owner-only)
+  // Subscribe to Owner Age Verification Inbox, Dreamweaver Role Directory & Access Requests (strictly Owner-only)
   useEffect(() => {
     if (!isOwner) {
       setOwnerAgeVerifications([]);
+      setOwnerDreamweavers([]);
+      setOwnerDreamweaverRequests([]);
       return;
     }
-    return subscribeOwnerAgeVerifications(setOwnerAgeVerifications);
+    const unsubInbox = subscribeOwnerAgeVerifications(setOwnerAgeVerifications);
+    const unsubDreamweavers = subscribeOwnerDreamweavers(setOwnerDreamweavers);
+    const unsubDreamweaverRequests = subscribeOwnerDreamweaverRequests(
+      setOwnerDreamweaverRequests
+    );
+    return () => {
+      unsubInbox();
+      unsubDreamweavers();
+      unsubDreamweaverRequests();
+    };
   }, [isOwner]);
 
   const verificationStatus: AgeVerificationStatus = ageVerificationRecord?.status ?? 'none';
+  const dreamweaverRequestStatus: DreamweaverRequestStatus =
+    dreamweaverRequestRecord?.status ?? 'none';
   const hasContaminatedAccess = canAccessContaminatedFrequency({
     isOwner,
     verificationStatus,
+  });
+  const hasDreamweaverAccess = canAccessDreamweaverEntities({
+    isOwner,
+    isDreamweaver,
   });
 
   // Subscribe to Isolated Contaminated Frequency Archive ONLY when verified 18+ or Owner
   useEffect(() => {
     if (!hasContaminatedAccess) {
       setContaminatedEntities([]);
-      setActiveEntity((prev) => (prev && isContaminatedEntity(prev) ? null : prev));
+      setActiveEntity((prev) =>
+        prev && !isDreamweaverEntity(prev) && isContaminatedEntity(prev) ? null : prev
+      );
       return;
     }
     return subscribeContaminatedArchive(true, setContaminatedEntities);
   }, [hasContaminatedAccess]);
 
+  // Subscribe to Isolated Dreamweaver Archive ONLY when Owner or granted active Dreamweaver
+  useEffect(() => {
+    if (!hasDreamweaverAccess) {
+      setDreamweaverEntities([]);
+      setModeTab((prev) => (prev === 'DREAMWEAVER' ? 'ALL' : prev));
+      setActiveEntity((prev) => (prev && isDreamweaverEntity(prev) ? null : prev));
+      return;
+    }
+    return subscribeDreamweaverArchive(true, setDreamweaverEntities);
+  }, [hasDreamweaverAccess]);
+
   const entities = useMemo(() => {
-    const merged = hasContaminatedAccess
-      ? [...contaminatedEntities, ...standardEntities]
-      : [...standardEntities];
+    const byId = new Map<string, Entity>();
+    for (const ent of standardEntities) {
+      byId.set(ent.id.toUpperCase(), ent);
+    }
+    if (hasContaminatedAccess) {
+      for (const ent of contaminatedEntities) {
+        byId.set(ent.id.toUpperCase(), ent);
+      }
+    }
+    if (hasDreamweaverAccess) {
+      for (const ent of dreamweaverEntities) {
+        byId.set(ent.id.toUpperCase(), ent);
+      }
+    }
+    const merged = Array.from(byId.values());
     merged.sort((a, b) => b.id.localeCompare(a.id));
     return merged;
-  }, [standardEntities, contaminatedEntities, hasContaminatedAccess]);
+  }, [
+    standardEntities,
+    contaminatedEntities,
+    dreamweaverEntities,
+    hasContaminatedAccess,
+    hasDreamweaverAccess,
+  ]);
 
   // Load live frequency stability (like counts + user liked state) for cloud-backed entities
   useEffect(() => {
     const cloudBacked: Entity[] = [
       ...(isCloudSynced ? standardEntities : []),
       ...(hasContaminatedAccess ? contaminatedEntities : []),
+      ...(hasDreamweaverAccess ? dreamweaverEntities : []),
     ];
 
     if (cloudBacked.length === 0) {
@@ -366,7 +452,15 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [standardEntities, contaminatedEntities, isCloudSynced, hasContaminatedAccess, authUser]);
+  }, [
+    standardEntities,
+    contaminatedEntities,
+    dreamweaverEntities,
+    isCloudSynced,
+    hasContaminatedAccess,
+    hasDreamweaverAccess,
+    authUser,
+  ]);
 
   const handleEntityLikeSynced = (entityId: string, hasLiked: boolean, likeCount: number) => {
     const key = entityId.toUpperCase();
@@ -398,8 +492,13 @@ export default function App() {
     }));
 
     try {
-      const nextLiked = await toggleEntityLikeInCloud(entity.id, current.hasLiked, entity.mode);
-      const freshCount = await fetchEntityLikeCount(entity.id, entity.mode);
+      const nextLiked = await toggleEntityLikeInCloud(
+        entity.id,
+        current.hasLiked,
+        entity.mode,
+        entity.visibility
+      );
+      const freshCount = await fetchEntityLikeCount(entity.id, entity.mode, entity.visibility);
       setEntityStabilityMap((prev) => ({
         ...prev,
         [key]: {
@@ -421,6 +520,16 @@ export default function App() {
   const pendingInboxCount = useMemo(
     () => ownerAgeVerifications.filter((r) => r.status === 'pending').length,
     [ownerAgeVerifications]
+  );
+
+  const activeDreamweaverCount = useMemo(
+    () => ownerDreamweavers.filter((g) => g.active).length,
+    [ownerDreamweavers]
+  );
+
+  const pendingDreamweaverRequestCount = useMemo(
+    () => ownerDreamweaverRequests.filter((r) => r.status === 'pending').length,
+    [ownerDreamweaverRequests]
   );
 
   const humanityStatus = isOwner
@@ -508,6 +617,10 @@ export default function App() {
     () => (hasContaminatedAccess ? contaminatedEntities.length : 0),
     [hasContaminatedAccess, contaminatedEntities]
   );
+  const dreamweaverCount = useMemo(
+    () => (hasDreamweaverAccess ? dreamweaverEntities.length : 0),
+    [hasDreamweaverAccess, dreamweaverEntities]
+  );
 
   const toggleFilterTag = (tag: string) => {
     setSelectedTags((prev) =>
@@ -551,8 +664,13 @@ export default function App() {
 
     const nextConfig: SiteConfig = { ...siteConfig, customTags: res.nextTags };
     setSiteConfig(nextConfig);
-    setStandardEntities(res.nextEntities.filter((e) => !isContaminatedEntity(e)));
-    setContaminatedEntities(res.nextEntities.filter((e) => isContaminatedEntity(e)));
+    setStandardEntities(
+      res.nextEntities.filter((e) => !isDreamweaverEntity(e) && !isContaminatedEntity(e))
+    );
+    setContaminatedEntities(
+      res.nextEntities.filter((e) => !isDreamweaverEntity(e) && isContaminatedEntity(e))
+    );
+    setDreamweaverEntities(res.nextEntities.filter((e) => isDreamweaverEntity(e)));
 
     const oldKey = normalizeTag(oldTag).toLowerCase();
     setSelectedTags((prev) =>
@@ -569,7 +687,7 @@ export default function App() {
 
     if (!isCloudSynced) {
       await seedInitialArchiveToCloud(
-        res.nextEntities.filter((e) => !isContaminatedEntity(e)),
+        res.nextEntities.filter((e) => !isDreamweaverEntity(e) && !isContaminatedEntity(e)),
         nextConfig
       );
     } else {
@@ -587,8 +705,13 @@ export default function App() {
 
     const nextConfig: SiteConfig = { ...siteConfig, customTags: res.nextTags };
     setSiteConfig(nextConfig);
-    setStandardEntities(res.nextEntities.filter((e) => !isContaminatedEntity(e)));
-    setContaminatedEntities(res.nextEntities.filter((e) => isContaminatedEntity(e)));
+    setStandardEntities(
+      res.nextEntities.filter((e) => !isDreamweaverEntity(e) && !isContaminatedEntity(e))
+    );
+    setContaminatedEntities(
+      res.nextEntities.filter((e) => !isDreamweaverEntity(e) && isContaminatedEntity(e))
+    );
+    setDreamweaverEntities(res.nextEntities.filter((e) => isDreamweaverEntity(e)));
 
     const targetKey = normalizeTag(targetTag).toLowerCase();
     setSelectedTags((prev) =>
@@ -602,7 +725,7 @@ export default function App() {
 
     if (!isCloudSynced) {
       await seedInitialArchiveToCloud(
-        res.nextEntities.filter((e) => !isContaminatedEntity(e)),
+        res.nextEntities.filter((e) => !isDreamweaverEntity(e) && !isContaminatedEntity(e)),
         nextConfig
       );
     } else {
@@ -633,7 +756,8 @@ export default function App() {
       draft,
       coords,
       Boolean(editingEntityId),
-      editingEntity?.mode
+      editingEntity?.mode,
+      editingEntity?.visibility
     );
 
     if (newlyCreatedTags.length > 0) {
@@ -659,7 +783,13 @@ export default function App() {
     }
 
     setEditingEntity(null);
-    setModeTab(draft.mode === 'CONTAMINATED // 18+' ? 'CONTAMINATED // 18+' : 'ALL');
+    setModeTab(
+      draft.visibility === 'dreamweaver'
+        ? 'DREAMWEAVER'
+        : draft.mode === 'CONTAMINATED // 18+'
+          ? 'CONTAMINATED // 18+'
+          : 'ALL'
+    );
     setAnomalyFilter(null);
     setSearchQuery('');
     setSelectedTags([]);
@@ -670,7 +800,7 @@ export default function App() {
     if (!isCloudSynced) {
       await seedInitialArchiveToCloud(SEED_ENTITIES, siteConfig);
     }
-    await deleteEntityFromCloud(target.id, target.mode);
+    await deleteEntityFromCloud(target.id, target.mode, target.visibility);
     if (activeEntity?.id === target.id) {
       setActiveEntity(null);
     }
@@ -717,6 +847,7 @@ export default function App() {
     activeEntity ||
       isRegisterOpen ||
       isRealityCheckOpen ||
+      isDreamweaverRequestOpen ||
       is3DOpen ||
       isGuideOpen ||
       isOwnerPortalOpen ||
@@ -726,13 +857,15 @@ export default function App() {
   const sectorStatusLabel =
     modeTab === 'ALL'
       ? 'PHÂN KHU: TẤT CẢ TẦN SỐ'
-      : modeTab === 'SAVED'
-        ? 'PHÂN KHU: TỦ HỒ SƠ ĐÃ LƯU CỦA NGƯỜI SANG ĐƯỜNG'
-        : modeTab === 'CONTAMINATED // 18+'
-          ? 'PHÂN KHU: TẦN SỐ Ô NHIỄM (CONTAMINATED // 汚染波長 · 18+)'
-          : modeTab === 'VESSEL // 1:1'
-            ? 'PHÂN KHU: TẦN SỐ ĐƠN (SOLO ECHO // 単一波長)'
-            : 'PHÂN KHU: VÙNG NHIỄU SÓNG (GLITCH REALM // 異常領域)';
+      : modeTab === 'DREAMWEAVER'
+        ? 'PHÂN KHU: KẺ DỆT MỘNG (DREAMWEAVER // 夢織専用)'
+        : modeTab === 'SAVED'
+          ? 'PHÂN KHU: TỦ HỒ SƠ ĐÃ LƯU CỦA NGƯỜI SANG ĐƯỜNG'
+          : modeTab === 'CONTAMINATED // 18+'
+            ? 'PHÂN KHU: TẦN SỐ Ô NHIỄM (CONTAMINATED // 汚染波長 · 18+)'
+            : modeTab === 'VESSEL // 1:1'
+              ? 'PHÂN KHU: TẦN SỐ ĐƠN (SOLO ECHO // 単一波長)'
+              : 'PHÂN KHU: VÙNG NHIỄU SÓNG (GLITCH REALM // 異常領域)';
 
   const currentThemeInfo = THEME_BUTTON_LABELS[theme];
 
@@ -969,6 +1102,28 @@ export default function App() {
                       type="button"
                       onClick={() => {
                         setOwnerPortalInitialTab(null);
+                        setOwnerPortalInitialSection('dreamweavers');
+                        setIsOwnerPortalOpen(true);
+                      }}
+                      title="Duyệt yêu cầu & cấp quyền Kẻ Dệt Mộng cho tài khoản Google"
+                      className="px-2.5 py-1.5 border-2 border-[#070B19] bg-[#5B21B6] text-[#F5F3FF] hover:bg-[#4C1D95] font-pixel text-xs font-bold transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
+                    >
+                      <Moon className="w-3.5 h-3.5" />
+                      <span>DỆT MỘNG</span>
+                      {pendingDreamweaverRequestCount > 0 ? (
+                        <span className="px-1.5 py-0.5 bg-[#E11D48] text-white font-tech text-[10px] font-bold">
+                          +{pendingDreamweaverRequestCount} chờ
+                        </span>
+                      ) : activeDreamweaverCount > 0 ? (
+                        <span className="px-1.5 py-0.5 bg-[#070B19] text-[#DDD6FE] font-tech text-[10px] font-bold">
+                          {activeDreamweaverCount}
+                        </span>
+                      ) : null}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOwnerPortalInitialTab(null);
                         setOwnerPortalInitialSection('inbox');
                         setIsOwnerPortalOpen(true);
                       }}
@@ -1009,18 +1164,44 @@ export default function App() {
                     </button>
                   </>
                 ) : (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setOwnerPortalInitialTab(null);
-                      setOwnerPortalInitialSection('config');
-                      setIsOwnerPortalOpen(true);
-                    }}
-                    className="px-3 py-1.5 border-2 border-[var(--border)] bg-[var(--bg-sub)] text-[var(--text-main)] hover:bg-[var(--cobalt)] hover:text-white font-pixel text-xs font-bold transition-colors inline-flex items-center gap-1 whitespace-nowrap"
-                  >
-                    <Lock className="w-3 h-3" />
-                    <span>CHỦ QUÁN</span>
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      data-testid="dreamweaver-request-btn"
+                      onClick={() => setIsDreamweaverRequestOpen(true)}
+                      title="Gửi yêu cầu xin cấp quyền Kẻ Dệt Mộng (Dreamweaver Access)"
+                      className={`px-2.5 py-1.5 border-2 font-pixel text-xs font-bold transition-colors inline-flex items-center gap-1.5 whitespace-nowrap ${
+                        isDreamweaver
+                          ? 'border-[#070B19] bg-[#5B21B6] text-[#F5F3FF] hover:bg-[#4C1D95]'
+                          : dreamweaverRequestStatus === 'pending'
+                            ? 'border-amber-600 bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 hover:bg-amber-600 hover:text-white'
+                            : 'border-[#6D28D9] bg-[var(--bg-surface)] text-[#5B21B6] dark:text-[#DDD6FE] hover:bg-[#5B21B6] hover:text-white'
+                      }`}
+                    >
+                      <Moon className="w-3.5 h-3.5 shrink-0" />
+                      <span>
+                        {isDreamweaver
+                          ? 'KẺ DỆT MỘNG'
+                          : dreamweaverRequestStatus === 'pending'
+                            ? '[⏳] DỆT MỘNG'
+                            : dreamweaverRequestStatus === 'rejected'
+                              ? '[!] DỆT MỘNG'
+                              : 'XIN DỆT MỘNG'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOwnerPortalInitialTab(null);
+                        setOwnerPortalInitialSection('config');
+                        setIsOwnerPortalOpen(true);
+                      }}
+                      className="px-3 py-1.5 border-2 border-[var(--border)] bg-[var(--bg-sub)] text-[var(--text-main)] hover:bg-[var(--cobalt)] hover:text-white font-pixel text-xs font-bold transition-colors inline-flex items-center gap-1 whitespace-nowrap"
+                    >
+                      <Lock className="w-3 h-3" />
+                      <span>CHỦ QUÁN</span>
+                    </button>
+                  </>
                 )}
               </div>
             </div>
@@ -1070,6 +1251,11 @@ export default function App() {
                       <span className="font-tech text-[10px] text-[var(--text-muted)]">
                         {humanityStatus}
                       </span>
+                      {isDreamweaver && !isOwner && (
+                        <span className="bg-[#5B21B6] text-[#F5F3FF] font-tech text-[10px] font-bold px-2 py-0.5">
+                          ☾ KẺ DỆT MỘNG
+                        </span>
+                      )}
                     </div>
 
                     <h1 className="text-2xl sm:text-[28px] font-black leading-[1.25] text-[var(--text-main)] mb-2.5">
@@ -1177,6 +1363,27 @@ export default function App() {
                         CONTAMINATED // 汚染波長
                       </small>
                     </button>
+
+                    {hasDreamweaverAccess && (
+                      <button
+                        role="tab"
+                        type="button"
+                        aria-selected={modeTab === 'DREAMWEAVER'}
+                        data-testid="dreamweaver-mode-tab"
+                        onClick={() => setModeTab('DREAMWEAVER')}
+                        className={`px-3.5 py-2 font-pixel text-xs sm:text-[13px] font-bold border-2 inline-flex items-center gap-1.5 transition-all whitespace-nowrap ${
+                          modeTab === 'DREAMWEAVER'
+                            ? 'bg-[#5B21B6] text-[#F5F3FF] border-[#070B19] shadow-[3px_3px_0px_#070B19]'
+                            : 'bg-[var(--bg-surface)] text-[#5B21B6] dark:text-[#DDD6FE] border-[#6D28D9] hover:bg-[#5B21B6] hover:text-white'
+                        }`}
+                      >
+                        <Moon className="w-3.5 h-3.5 shrink-0" />
+                        <span>KẺ DỆT MỘNG ({dreamweaverCount})</span>
+                        <small className="opacity-80 font-tech text-[10px] hidden sm:inline">
+                          DREAMWEAVER // 夢織専用
+                        </small>
+                      </button>
+                    )}
 
                     {authUser && (
                       <button
@@ -1683,6 +1890,8 @@ export default function App() {
         onClose={() => setIsPasserbyModalOpen(false)}
         user={authUser}
         isOwner={isOwner}
+        isDreamweaver={isDreamweaver}
+        dreamweaverRequestStatus={dreamweaverRequestStatus}
         profile={passerbyProfile}
         savedRecords={savedRecords}
         entities={entities}
@@ -1703,6 +1912,9 @@ export default function App() {
         }}
         onRemoveSaved={async (ent) => {
           await toggleSaveEntityInCloud(ent, true);
+        }}
+        onOpenDreamweaverRequest={() => {
+          setIsDreamweaverRequestOpen(true);
         }}
       />
 
@@ -1735,6 +1947,9 @@ export default function App() {
         initialDisplayTab={ownerPortalInitialTab}
         initialSection={ownerPortalInitialSection}
         ageVerifications={ownerAgeVerifications}
+        dreamweavers={ownerDreamweavers}
+        dreamweaverRequests={ownerDreamweaverRequests}
+        dreamweaverEntityCount={dreamweaverEntities.length}
         onSignInOwner={async () => {
           await signInWithGoogleOwner();
         }}
@@ -1764,6 +1979,21 @@ export default function App() {
         }}
         onDeleteVerification={async (targetUid) => {
           await deleteAgeVerificationInCloud(targetUid);
+        }}
+        onGrantDreamweaver={async (input) => {
+          await grantDreamweaverRoleInCloud(input);
+        }}
+        onToggleDreamweaverActive={async (email, active) => {
+          await toggleDreamweaverActiveInCloud(email, active);
+        }}
+        onRevokeDreamweaver={async (email) => {
+          await revokeDreamweaverRoleInCloud(email);
+        }}
+        onReviewDreamweaverRequest={async (req, decision, reply) => {
+          await reviewDreamweaverRequestInCloud(req, decision, reply);
+        }}
+        onDeleteDreamweaverRequest={async (targetUid) => {
+          await deleteDreamweaverRequestInCloud(targetUid);
         }}
       />
 
@@ -1802,6 +2032,34 @@ export default function App() {
         onOpenOwnerInbox={() => {
           setOwnerPortalInitialTab(null);
           setOwnerPortalInitialSection('inbox');
+          setIsOwnerPortalOpen(true);
+        }}
+      />
+
+      <DreamweaverRequestModal
+        isOpen={isDreamweaverRequestOpen}
+        onClose={() => setIsDreamweaverRequestOpen(false)}
+        user={authUser}
+        isOwner={isOwner}
+        isDreamweaver={isDreamweaver}
+        profile={passerbyProfile}
+        requestRecord={dreamweaverRequestRecord}
+        pendingOwnerRequestCount={pendingDreamweaverRequestCount}
+        onSignIn={async () => {
+          await signInWithGooglePasserby();
+        }}
+        onSubmitRequest={async (draft) => {
+          await submitDreamweaverAccessRequest(draft);
+        }}
+        onWithdrawRequest={async () => {
+          await withdrawDreamweaverAccessRequest();
+        }}
+        onEnterDreamweaverTab={() => {
+          setModeTab('DREAMWEAVER');
+        }}
+        onOpenOwnerDreamweaverManager={() => {
+          setOwnerPortalInitialTab(null);
+          setOwnerPortalInitialSection('dreamweavers');
           setIsOwnerPortalOpen(true);
         }}
       />

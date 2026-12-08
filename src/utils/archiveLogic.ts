@@ -2,9 +2,12 @@ import type {
   AgeVerificationStatus,
   AgeVerificationSubmissionDraft,
   AnomalyClass,
+  DreamweaverRequestStatus,
+  DreamweaverRequestSubmissionDraft,
   Entity,
   EntityDraft,
   EntityMode,
+  EntityVisibility,
   FilterCriteria,
   FrequencyStabilityMetric,
   FrequencyStabilityTier,
@@ -300,6 +303,10 @@ export function filterEntities(entities: Entity[], criteria: FilterCriteria): En
   return entities.filter((entity) => {
     if (modeTab === 'SAVED') {
       if (!savedSet || !savedSet.has(entity.id.toUpperCase())) {
+        return false;
+      }
+    } else if (modeTab === 'DREAMWEAVER') {
+      if (!isDreamweaverEntity(entity)) {
         return false;
       }
     } else if (modeTab !== 'ALL' && entity.mode !== modeTab) {
@@ -906,3 +913,143 @@ export function formatAgeVerificationStatusLabel(status: AgeVerificationStatus):
       return 'CHƯA XÁC MINH ĐỘ TUỔI';
   }
 }
+
+// ============================================================================
+// Entity Visibility Modes (Public vs. Kẻ Dệt Mộng) & Role Management Logic
+// ============================================================================
+
+export function normalizeEntityVisibility(raw?: unknown): EntityVisibility {
+  return raw === 'dreamweaver' ? 'dreamweaver' : 'public';
+}
+
+export function isDreamweaverEntity(
+  target: Entity | EntityDraft | EntityVisibility | null | undefined
+): boolean {
+  if (!target) return false;
+  if (typeof target === 'string') return target === 'dreamweaver';
+  return target.visibility === 'dreamweaver';
+}
+
+export function canAccessDreamweaverEntities(params: {
+  isOwner: boolean;
+  isDreamweaver: boolean;
+}): boolean {
+  return Boolean(params.isOwner || params.isDreamweaver);
+}
+
+export function formatVisibilityLabel(visibility?: EntityVisibility): string {
+  return visibility === 'dreamweaver'
+    ? 'Kẻ Dệt Mộng (Chỉ tài khoản Kẻ Dệt Mộng)'
+    : 'Công Khai (Mọi Người Qua Đường)';
+}
+
+export function formatVisibilityShortBadge(visibility?: EntityVisibility): string {
+  return visibility === 'dreamweaver' ? 'KẺ DỆT MỘNG' : 'CÔNG KHAI';
+}
+
+export const DREAMWEAVER_EMAIL_REGEX = /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/;
+
+export function normalizeDreamweaverEmail(raw: string): string {
+  return raw.trim().toLowerCase();
+}
+
+export function validateDreamweaverGrantInput(input: {
+  email: string;
+  displayName?: string;
+  note?: string;
+}): {
+  valid: boolean;
+  normalizedEmail: string;
+  errors: Record<string, string>;
+} {
+  const errors: Record<string, string> = {};
+  const normalizedEmail = normalizeDreamweaverEmail(input.email || '');
+
+  if (
+    normalizedEmail.length < 5 ||
+    normalizedEmail.length > 160 ||
+    !DREAMWEAVER_EMAIL_REGEX.test(normalizedEmail)
+  ) {
+    errors.email = 'Vui lòng nhập địa chỉ email Google hợp lệ (ví dụ: tenban@gmail.com).';
+  }
+
+  if (input.displayName !== undefined && input.displayName.trim().length > 60) {
+    errors.displayName = 'Tên gợi nhớ tối đa 60 ký tự.';
+  }
+
+  if (input.note !== undefined && input.note.trim().length > 200) {
+    errors.note = 'Ghi chú tối đa 200 ký tự.';
+  }
+
+  return {
+    valid: Object.keys(errors).length === 0,
+    normalizedEmail,
+    errors,
+  };
+}
+
+export function validateDreamweaverRequestDraft(
+  draft: Partial<DreamweaverRequestSubmissionDraft>
+): {
+  valid: boolean;
+  normalizedEmail: string;
+  errors: Record<string, string>;
+} {
+  const errors: Record<string, string> = {};
+  const normalizedEmail = normalizeDreamweaverEmail(draft.requesterEmail || '');
+
+  if (
+    normalizedEmail.length < 5 ||
+    normalizedEmail.length > 160 ||
+    !DREAMWEAVER_EMAIL_REGEX.test(normalizedEmail)
+  ) {
+    errors.requesterEmail = 'Tài khoản cần có địa chỉ email Google hợp lệ.';
+  }
+
+  const requesterName = (draft.requesterName || '').trim();
+  if (requesterName.length < 2 || requesterName.length > 50) {
+    errors.requesterName = 'Tên hiển thị cần từ 2 đến 50 ký tự.';
+  }
+
+  const requesterCallsign = (draft.requesterCallsign || '').trim();
+  if (
+    requesterCallsign.length < 2 ||
+    requesterCallsign.length > 32 ||
+    !/^@[a-zA-Z0-9_-]+$/.test(requesterCallsign)
+  ) {
+    errors.requesterCallsign =
+      'Mã tín hiệu cần bắt đầu bằng @, dài 2–32 ký tự không dấu.';
+  }
+
+  const reason = (draft.reason || '').trim();
+  if (reason.length < 10) {
+    errors.reason = 'Vui lòng nêu rõ lý do / lời nhắn xin cấp quyền (tối thiểu 10 ký tự).';
+  } else if (reason.length > 400) {
+    errors.reason = 'Lý do gửi Chủ Quán tối đa 400 ký tự.';
+  }
+
+  return {
+    valid: Object.keys(errors).length === 0,
+    normalizedEmail,
+    errors,
+  };
+}
+
+export function formatDreamweaverRequestStatusLabel(
+  status: DreamweaverRequestStatus,
+  isDreamweaver?: boolean
+): string {
+  if (isDreamweaver || status === 'approved') {
+    return 'ĐÃ CẤP QUYỀN KẺ DỆT MỘNG';
+  }
+  switch (status) {
+    case 'pending':
+      return 'ĐANG CHỜ CHỦ QUÁN DUYỆT QUYỀN DỆT MỘNG';
+    case 'rejected':
+      return 'YÊU CẦU BỊ TỪ CHỐI · CÓ THỂ GỬI LẠI';
+    case 'none':
+    default:
+      return 'CHƯA CÓ QUYỀN KẺ DỆT MỘNG';
+  }
+}
+

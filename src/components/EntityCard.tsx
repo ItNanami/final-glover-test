@@ -1,10 +1,11 @@
 import React from 'react';
-import { Bookmark, Heart, Loader2, Pencil, Radio, Video } from 'lucide-react';
+import { Bookmark, Heart, Loader2, Moon, Pencil, Radio, Video } from 'lucide-react';
 import type { Entity } from '../types';
 import {
   computeFrequencyStabilityMetric,
   formatAnomalyLabel,
   formatModeShortBadge,
+  isDreamweaverEntity,
 } from '../utils/archiveLogic';
 import { EntityArtwork } from './EntityArtwork';
 
@@ -51,12 +52,13 @@ export const EntityCard: React.FC<EntityCardProps> = ({
 }) => {
   const isLiminal = entity.mode === 'LIMINAL // OPW';
   const isContaminated = entity.mode === 'CONTAMINATED // 18+';
+  const isDreamweaverOnly = isDreamweaverEntity(entity);
   const stability = computeFrequencyStabilityMetric({ likeCount, hasLiked });
   const stabilityWidthClass = STABILITY_WIDTH_CLASSES[stability.filledSegments] ?? 'w-0';
 
   return (
     <article
-      className={`group retro-box flex flex-col overflow-hidden transition-all duration-150 hover:-translate-x-[3px] hover:-translate-y-[3px] ${
+      className={`group relative retro-box flex flex-col overflow-hidden transition-all duration-150 hover:-translate-x-[3px] hover:-translate-y-[3px] ${
         isRevealed ? 'entity-card-revealed ' : ''
       }${
         isContaminated || isLiminal
@@ -237,19 +239,9 @@ export const EntityCard: React.FC<EntityCardProps> = ({
             className="w-full h-full"
           />
 
-          {/* Weirdcore / Y2K Static Glitch Overlay Layers (active on card hover) */}
+          {/* Subtle Calmed Scanline Veil (active on card hover) */}
           <div aria-hidden="true" className="entity-glitch-static absolute inset-0 z-10" />
           <div aria-hidden="true" className="entity-glitch-scanbeam absolute inset-x-0 top-0 h-1/4 z-10" />
-          <div aria-hidden="true" className="entity-glitch-tear-a absolute inset-x-0 top-0 h-[5px] z-10" />
-          <div aria-hidden="true" className="entity-glitch-tear-b absolute inset-x-0 top-0 h-[3px] z-10" />
-
-          {/* Hover Signal-Lock OSD Indicator */}
-          <span
-            aria-hidden="true"
-            className="pointer-events-none absolute top-2 right-2 z-20 px-1.5 py-0.5 bg-[#040712]/90 border border-[#E11D48] text-[#FFE4E6] font-pixel text-[11px] opacity-0 group-hover:opacity-100 transition-opacity duration-150"
-          >
-            ✦ NHIỄU SÓNG
-          </span>
 
           {/* Top-left Mode Badge (.card-mode-badge) */}
           <span
@@ -272,8 +264,20 @@ export const EntityCard: React.FC<EntityCardProps> = ({
             {formatModeShortBadge(entity.mode)}
           </span>
 
+          {/* Dreamweaver-Exclusive Access Badge */}
+          {isDreamweaverOnly && (
+            <span
+              data-testid="dreamweaver-card-badge"
+              title="Hồ sơ chế độ Kẻ Dệt Mộng — Chỉ tài khoản Kẻ Dệt Mộng mới nhìn thấy"
+              className="absolute bottom-2 left-2 z-20 px-1.5 py-0.5 bg-[#1E103C]/95 text-[#DDD6FE] border border-[#A78BFA] font-pixel text-[11px] inline-flex items-center gap-1 shadow-[2px_2px_0px_#070B19]"
+            >
+              <Moon className="w-2.5 h-2.5 text-[#C4B5FD]" />
+              <span>KẺ DỆT MỘNG</span>
+            </span>
+          )}
+
           {entity.videoUrl && (
-            <span className="absolute top-8 right-2 z-20 px-1.5 py-0.5 bg-[#070B19]/90 text-[#38BDF8] border border-[#38BDF8] font-tech text-[9px] font-bold inline-flex items-center gap-1">
+            <span className="absolute top-2 right-2 z-20 px-1.5 py-0.5 bg-[#070B19]/90 text-[#38BDF8] border border-[#38BDF8] font-tech text-[9px] font-bold inline-flex items-center gap-1">
               <Video className="w-2.5 h-2.5" />
               <span>ĐỘNG ẢNH</span>
             </span>
@@ -288,7 +292,7 @@ export const EntityCard: React.FC<EntityCardProps> = ({
         {/* Body (.card-body) */}
         <div className="p-3.5 pb-2.5 flex-1 flex flex-col justify-between bg-[var(--bg-surface)]">
           <div>
-            <h3 className="entity-title-glitch font-pixel-block text-[15px] leading-snug text-[var(--text-main)] group-hover:text-[var(--cobalt)] transition-colors mb-1.5">
+            <h3 className="font-pixel-block text-[15px] leading-snug text-[var(--text-main)] group-hover:text-[var(--cobalt)] transition-colors mb-1.5">
               {entity.name}
             </h3>
             <p className="text-xs text-[var(--text-muted)] line-clamp-2 leading-relaxed">
