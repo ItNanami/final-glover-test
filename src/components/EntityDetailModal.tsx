@@ -572,7 +572,7 @@ export const EntityDetailModal: React.FC<EntityDetailModalProps> = ({
                 <div className="font-pixel text-xs font-bold text-[var(--cobalt)] mb-1">
                   ✦ LỜI MỞ ĐẦU MẪU (GREETING)
                 </div>
-                <div className="p-3 border-2 border-dashed border-[var(--border)] bg-[var(--bg-surface)] text-[13px] leading-relaxed whitespace-pre-line mb-3.5 text-[var(--text-main)]">
+                <div className="p-3 border-2 border-dashed border-[var(--border)] bg-[var(--bg-surface)] text-[13px] leading-relaxed whitespace-pre-line break-words max-h-[420px] overflow-y-auto mb-3.5 text-[var(--text-main)]">
                   {entity.greeting}
                 </div>
 

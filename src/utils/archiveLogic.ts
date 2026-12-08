@@ -560,8 +560,8 @@ export function validateEntityDraft(draft: Partial<EntityDraft>): {
   }
 
   const greetingLen = draft.greeting?.trim().length || 0;
-  if (greetingLen < 10 || greetingLen > 3000) {
-    errors.greeting = 'Lời mở đầu mẫu cần từ 10 đến 3.000 ký tự.';
+  if (greetingLen < 10 || greetingLen > 12000) {
+    errors.greeting = 'Lời mở đầu mẫu cần từ 10 đến 12.000 ký tự.';
   }
 
   if (draft.secretThought !== undefined && draft.secretThought.trim().length > 0) {

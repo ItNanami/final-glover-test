@@ -180,7 +180,7 @@ service cloud.firestore {
         && data.appearance is string && data.appearance.size() >= 2 && data.appearance.size() <= 1200
         && data.personality is string && data.personality.size() >= 2 && data.personality.size() <= 1200
         && data.lore is string && data.lore.size() >= 15 && data.lore.size() <= 4000
-        && data.greeting is string && data.greeting.size() >= 10 && data.greeting.size() <= 3000
+        && data.greeting is string && data.greeting.size() >= 10 && data.greeting.size() <= 12000
         && (!('secretThought' in data) || (data.secretThought is string && data.secretThought.size() >= 4 && data.secretThought.size() <= 800))
         && data.author is string && data.author.size() >= 2 && data.author.size() <= 60
         && data.coordinates is string && data.coordinates.size() >= 3 && data.coordinates.size() <= 60

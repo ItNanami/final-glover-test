@@ -325,7 +325,7 @@ function buildSanitizedEntityFields(
     greeting: clampStr(
       draft.greeting,
       10,
-      3000,
+      12000,
       'Tín hiệu đồng điệu vừa mở. Ngươi bước qua vạch sơn trắng để tìm điều gì?'
     ),
     author: clampStr(draft.author, 2, 60, 'ĐIỂN_QUAN'),

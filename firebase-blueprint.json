@@ -71,7 +71,7 @@
           "type": "string",
           "description": "Lời thoại mở đầu khi khởi tạo nhập vai.",
           "minLength": 10,
-          "maxLength": 3000
+          "maxLength": 12000
         },
         "secretThought": {
           "type": "string",

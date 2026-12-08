@@ -263,6 +263,25 @@ test('validateEntityDraft enforces blueprint min/max character limits and option
     tags: [DEFAULT_PRESET_TAGS[0]],
   });
   assert.equal(valid.valid, true);
+
+  const longValidGreeting = validateEntityDraft({
+    name: 'Lục Dực Thiên Sứ',
+    tagline: 'Thực thể canh giữ biển báo chạng vạng nơi sân ga.',
+    lore: 'Một thực thể siêu thực xuất hiện trên đỉnh cột điện bê tông mỗi chiều hoàng hôn.',
+    greeting: 'A'.repeat(12000),
+    tags: [DEFAULT_PRESET_TAGS[0]],
+  });
+  assert.equal(longValidGreeting.valid, true);
+
+  const tooLongGreeting = validateEntityDraft({
+    name: 'Lục Dực Thiên Sứ',
+    tagline: 'Thực thể canh giữ biển báo chạng vạng nơi sân ga.',
+    lore: 'Một thực thể siêu thực xuất hiện trên đỉnh cột điện bê tông mỗi chiều hoàng hôn.',
+    greeting: 'A'.repeat(12001),
+    tags: [DEFAULT_PRESET_TAGS[0]],
+  });
+  assert.equal(tooLongGreeting.valid, false);
+  assert.ok(tooLongGreeting.errors.greeting);
 });
 
 test('Passerby profile helpers normalize Vietnamese callsigns and enforce blueprint validation', () => {

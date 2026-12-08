@@ -587,19 +587,31 @@ export const RegisterEntityModal: React.FC<RegisterEntityModalProps> = ({
               </div>
 
               <div>
-                <label
-                  htmlFor="entity-greeting-input"
-                  className="block font-sans text-xs font-bold mb-1"
-                >
-                  Lời Mở Đầu Mẫu (Greeting) *
-                </label>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label
+                    htmlFor="entity-greeting-input"
+                    className="block font-sans text-xs font-bold"
+                  >
+                    Lời Mở Đầu Mẫu (Greeting) *
+                  </label>
+                  <span
+                    className={`font-tech text-[10px] tabular-nums ${
+                      greeting.trim().length > 12000
+                        ? 'text-[#E11D48] font-bold'
+                        : 'text-slate-500 dark:text-slate-400'
+                    }`}
+                  >
+                    {greeting.trim().length.toLocaleString('vi-VN')} / 12.000 ký tự
+                  </span>
+                </div>
                 <textarea
                   id="entity-greeting-input"
-                  rows={3}
+                  rows={5}
+                  maxLength={12000}
                   value={greeting}
                   onChange={(e) => setGreeting(e.target.value)}
-                  placeholder="Cảnh tượng và lời mở đầu mẫu đi kèm hồ sơ nhân vật..."
-                  className="w-full p-2.5 text-sm bg-[#F8FAFC] dark:bg-[#050814] border border-slate-300 dark:border-slate-700"
+                  placeholder="Cảnh tượng và lời mở đầu mẫu đi kèm hồ sơ nhân vật (tối đa 12.000 ký tự)..."
+                  className="w-full p-2.5 text-sm bg-[#F8FAFC] dark:bg-[#050814] border border-slate-300 dark:border-slate-700 resize-y"
                 />
                 {errors.greeting && (
                   <p className="mt-1 text-xs text-[#E11D48] font-sans">{errors.greeting}</p>
